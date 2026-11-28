@@ -17,6 +17,7 @@ import '../gamepad/gamepad_screen.dart';
 
 import 'package:wmr_core/ble/fake_wmr_bridge.dart';
 
+import '../../services/imu_recording.dart';
 import '../../services/test_bundle.dart';
 import 'config_panel.dart';
 import 'controller_panel.dart';
@@ -262,6 +263,14 @@ class DebugScreen extends ConsumerWidget {
                 if (service == null) return;
                 for (var h = 0; h < status.hands.length; h++) {
                   service.setControllerModel(h, status.hands[h].model);
+                }
+                if (source == DebugSource.real) {
+                  final id = ref.read(realDeviceProvider).deviceId;
+                  if (id != null) {
+                    ref
+                        .read(imuRecordingProvider.notifier)
+                        .recordControllerStatus(id, status);
+                  }
                 }
               },
             ),

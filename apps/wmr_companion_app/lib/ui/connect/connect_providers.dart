@@ -661,6 +661,8 @@ class RealDeviceController extends Notifier<RealDeviceState> {
   final Set<String> _awaitingDialStreamReset = {};
   AppLifecycleListener? _lifecycle;
   ControllerService? _service;
+  void Function(Uint8List value, int receivedAtUs, String sourceDeviceId)?
+  _streamValueTap;
   Timer? _statsTimer;
   final Map<String, int> _deviceDisconnectGenerations = {};
   int _globalDisconnectGeneration = 0;
@@ -825,6 +827,15 @@ class RealDeviceController extends Notifier<RealDeviceState> {
   /// The service behind the current connection, for consumers that share its
   /// frame stream (the capture screen). Null before the first connect.
   ControllerService? get service => _service;
+
+  /// Registers a synchronous tap for raw FF12/FF14 stream notifications before
+  /// parsing, used by the raw IMU recorder.
+  void setStreamValueTap(
+    void Function(Uint8List value, int receivedAtUs, String sourceDeviceId)?
+    tap,
+  ) {
+    _streamValueTap = tap;
+  }
 
   /// Whether [composite] currently has a TCP->BLE failover dial in flight for
   /// [routeId] while still naming TCP active.
@@ -1458,6 +1469,8 @@ class RealDeviceController extends Notifier<RealDeviceState> {
           onStickCentre: (hand, centre) => ref
               .read(stickSettingsProvider.notifier)
               .setCentre(hand, centre[0], centre[1]),
+          onStreamValue: (value, receivedAtUs, sourceDeviceId) =>
+              _streamValueTap?.call(value, receivedAtUs, sourceDeviceId),
         );
         applyStickCentres(service, settings.centres);
         applyFf13Settings(service, ref.read(ff13SettingsProvider));

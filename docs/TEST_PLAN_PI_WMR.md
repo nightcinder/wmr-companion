@@ -42,7 +42,7 @@ addresses and the session token are never written into a sheet.
 | M2 | Daemon CPU on the target board | M1 | fast decoder in review (separate PR) |
 | M3 | Non-blocking `0x06` enable | M1 | in review (separate PR) |
 | M4 | App end to end: WebSocket, BLE fallback, failover | M1 | app transports merged, host-tested |
-| M5 | Raw IMU recorder | M4 | specified, not implemented ([IMU_LOG.md](IMU_LOG.md)) |
+| M5 | Raw IMU recorder | M4 | recorder, reader, app wiring and TestBundle export merged; host-tested ([IMU_LOG.md](IMU_LOG.md)) |
 | M6 | DroidDeck output with sample time | M4, timeline | sink, non-blocking reopen queue, angular velocity, and monotonic receive-time `sampleTimeNs` merged and host-tested; `SensorTimeline` replacement specified, not implemented |
 | S1 | Record flag bits 1-3 | spec | specified, not implemented |
 | S2 | `boot_id`, `controller_epoch`, `features` | spec | specified, not implemented |
@@ -169,22 +169,21 @@ client.
 Goal: the recorder of [IMU_LOG.md](IMU_LOG.md) stores every record the app
 receives without disturbing the stream, and a recording replays exactly.
 
-### Automated (all to write with the implementation)
+### Automated
 
-| Test | Pass |
-| --- | --- |
-| Header and metadata round trip, CRC, padding | bytes match a committed golden file |
-| Every golden `record_hex` written as `IMU` and read back | identical bytes and `received_at_us` |
-| Unknown record type is skipped by `len` | the following records are read |
-| Truncated tail (cut inside a record) | reader stops at the last complete record and reports the offset, no exception |
-| Rotation at the size and the time limit | segments share `session_id`, `segment_index` rises, no record is split or lost |
-| Bounded queue with a stalled writer | the receive path never blocks; dropped records are counted and a `writer_drop` event appears |
-| Flush cadence | data is on disk within 250 ms or 64 KiB |
-| Cap | recording stops with `cap_reached` and a final `STATS`; no file is deleted |
-| Replay determinism | two replays of one file give identical `TickTimer` steps and counters |
-| Replay equals live | a fake-bridge session recorded and replayed gives the same per-hand counters as the live run |
-| Metadata hygiene | no token, no config block, no key, no full Bluetooth address in any file a test writes |
-| Recorder cost | appending one record takes below 2 microseconds on average on the CI host, with no allocation |
+| Test | Where | State | Pass |
+| --- | --- | --- | --- |
+| Header and CRC-32 round trip, invalid header rejection | `packages/wmr_core/test/imu_log_test.dart` | exists | passes |
+| FF12 single record and FF14 batch written as `IMU` and read back | `packages/wmr_core/test/imu_log_test.dart` | exists | identical bytes and `received_at_us` |
+| Unknown record type is skipped by length | `packages/wmr_core/test/imu_log_test.dart` | exists | the following records are read |
+| Truncated tail (cut inside a record) | `packages/wmr_core/test/imu_log_test.dart` | exists | reader stops at the last complete record and sets `truncatedTail`, no exception |
+| Handoff cadence and bounded sink refusal (`ImuLogFileSink`) | `packages/wmr_core/test/imu_log_test.dart` | exists | chunks hand off at 16 KiB / 50 ms; refusing/full sink drops and counts instead of blocking |
+| Recording on/off does not change per-hand counters | `apps/wmr_companion_app/test/ui/imu_recording_test.dart` | exists | identical per-hand `records`, `sequenceGaps`, `outOfOrder` and `lastSequence` |
+| Stalled sink drops and counts without blocking receive path | `apps/wmr_companion_app/test/ui/imu_recording_test.dart` | exists | all records reach `ControllerService`; `recordsDropped` and `chunksRefused` increment |
+| Transport switch and controller connect/disconnect events | `apps/wmr_companion_app/test/ui/imu_recording_test.dart` | exists | `controller_connected`, `controller_disconnected` and `transport_switch` read back with `WmrImuReader` |
+| `TestBundle` includes `.wmrimu` recording and metadata hygiene | `apps/wmr_companion_app/test/ui/imu_recording_test.dart` | exists | bundle entry reads back with `WmrImuReader`; no token, config key, config block or full MAC address |
+| Rotation at size/time limit and size cap (`cap_reached`) | - | deferred beyond v1 | - |
+| Replay determinism and recorder micro-benchmark | - | to write | - |
 
 ### Owner-run hardware tests
 

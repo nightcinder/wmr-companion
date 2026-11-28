@@ -11,8 +11,10 @@ import 'package:wmr_core/ble/fake_wmr_bridge.dart';
 import 'package:wmr_core/protocol/wmr_fragment.dart';
 import 'package:wmr_core/services/capture_files.dart';
 import 'package:wmr_core/services/controller_service.dart';
+import 'package:wmr_core/services/imu_log_files.dart';
 import 'package:wmr_core/services/latency_files.dart';
 import 'package:wmr_companion_app/services/firmware_identity.dart';
+import 'package:wmr_companion_app/services/imu_recording.dart';
 import 'package:wmr_companion_app/ui/capture/capture_providers.dart';
 import 'package:wmr_companion_app/ui/connect/connect_providers.dart';
 import 'package:wmr_companion_app/ui/latency/latency_providers.dart';
@@ -835,6 +837,9 @@ void main() {
           ),
           latencyStoreProvider.overrideWith(
             (ref) async => LatencyStore(Directory('${dir.path}/latency')),
+          ),
+          imuLogStoreProvider.overrideWith(
+            (ref) async => ImuLogStore(Directory('${dir.path}/imu')),
           ),
         ],
       );

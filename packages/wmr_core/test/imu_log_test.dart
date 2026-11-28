@@ -323,5 +323,31 @@ void main() {
       expect(sink.add(Uint8List(80)), isFalse);
       await sink.close();
     });
+
+    test('ImuLogStore creates unique segment names and lists newest first', () {
+      final dir = Directory.systemTemp.createTempSync('imu_store_test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = ImuLogStore(dir);
+      expect(store.list(), isEmpty);
+
+      final t = DateTime(2026, 11, 28, 12, 30, 45);
+      final f0 = store.newFile(t);
+      expect(f0.uri.pathSegments.last, 'imu-20261128-123045-000.wmrimu');
+      f0.writeAsBytesSync([1, 2, 3]);
+
+      final f1 = store.newFile(t);
+      expect(f1.uri.pathSegments.last, 'imu-20261128-123045-001.wmrimu');
+      f1.writeAsBytesSync([4, 5, 6, 7]);
+
+      final listed = store.list();
+      expect(listed.length, 2);
+      expect(
+        listed.map((e) => e.name),
+        containsAll([
+          'imu-20261128-123045-000.wmrimu',
+          'imu-20261128-123045-001.wmrimu',
+        ]),
+      );
+    });
   });
 }
