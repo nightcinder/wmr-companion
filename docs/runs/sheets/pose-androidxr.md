@@ -159,7 +159,7 @@ Run this sitting in order on an XREAL Aura headset with a Raspberry Pi 3B+ bridg
 1. Install the companion APK on Aura from a computer over `adb`: `adb install -r wmr-companion-0.3.27-rc.2-unified-arm64-v8a.apk`.
 2. Make sure that the installed DroidDeck build on Aura is at or after `nightcinder/DroidDeck` `android-xr` commit `eb03e88`. Run `adb shell pm path <droiddeck-package>` and `adb shell dumpsys package <droiddeck-package> | grep -E "versionName|lastUpdateTime"`. If it predates `eb03e88`, rebuild and install from commit `dcbc017d`.
 3. Start logcat on the computer before starting the tests: `adb logcat -v threadtime > aura-sitting-<YYYYMMDD>.log`.
-4. Host helper: run `tool/aura_sitting_kit.sh preflight` (pass `--droiddeck-package <droiddeck-package>` if needed) to verify the connected device, pinned companion `versionName`/`versionCode`, and DroidDeck package lines, and `tool/aura_sitting_kit.sh start --dir <evidence-dir>` to start logcat.
+4. Host helper (instead of step 3): run `tool/aura_sitting_kit.sh preflight` (pass `--droiddeck-package <droiddeck-package>` if needed) to verify the connected device, pinned companion `versionName`/`versionCode`, and DroidDeck package lines, and `tool/aura_sitting_kit.sh start --dir <evidence-dir>` to start logcat.
 
 ### 11.3 6DoF pose gates and 6-run guided bench
 
