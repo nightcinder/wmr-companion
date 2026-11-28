@@ -13,6 +13,9 @@ keeps its own changelog. This file records the release as a whole.
   `controller_disconnected` events into active `.wmrimu` sessions, and
   included saved `.wmrimu` files under `imu/` in exported `TestBundle`
   archives (ONY-1857).
+- `DroidDeckXrSink` and `DroidDeckOutput` enforce strictly increasing
+  per-hand `sampleTimeNs` across FF14 batches, idle hands, 250 ms staleness
+  clamping, transport clock switches, and stream restarts (ONY-1854).
 
 ## 0.3.27+35
 
