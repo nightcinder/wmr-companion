@@ -235,6 +235,9 @@ void main() {
     expect(report.anyFailed, isFalse);
     expect(report.anyMissing, isFalse);
 
+    final digest = Process.runSync('sha256sum', [bundle.path]).stdout as String;
+    expect(report.sha256, digest.split(' ').first);
+
     final md = report.toMarkdown();
     expect(md, contains('| Item | Section | Threshold | Measured | Verdict |'));
     expect(md, contains('Gate 7 — clock test'));

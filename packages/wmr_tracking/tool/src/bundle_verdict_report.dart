@@ -107,6 +107,10 @@ BundleVerdictReport evaluateTestBundle(File bundleFile) {
     }
   } on ArchiveException catch (error) {
     throw BundleReportException('${bundleFile.path}: ${error.message}', error);
+  } on Exception catch (error) {
+    throw BundleReportException('${bundleFile.path}: $error', error);
+  } on Error catch (error) {
+    throw BundleReportException('${bundleFile.path}: $error', error);
   }
 
   final bundleName = bundleFile.uri.pathSegments.lastWhere(
@@ -584,6 +588,19 @@ List<ReportRow> _evaluateGuidedSpeedChecks({
         matching.first;
     final sourceFile = prepared.capture.provenance['source_file'] as String?;
     final input = sourceFile == null ? null : inputByFile[sourceFile];
+    if (input == null) {
+      rows.add(
+        ReportRow(
+          item: spec.item,
+          section: section,
+          threshold: spec.threshold,
+          measured: '—',
+          status: ReportRowStatus.missing,
+          verdict: 'missing: source recording for ${spec.item}',
+        ),
+      );
+      continue;
+    }
     final metrics = analyzeCapture(prepared.capture, filterConfig);
 
     if (spec.motion == PoseMotion.occlusion) {
@@ -601,15 +618,13 @@ List<ReportRow> _evaluateGuidedSpeedChecks({
       continue;
     }
 
-    final speedResult = input == null
-        ? null
-        : speedEvaluator.evaluateRecording(
-            input.recording,
-            hand: spec.hand,
-            cell: spec.speedCell!,
-          );
-    final speedOk = speedResult?.passed ?? true;
-    final speedMps = speedResult?.measuredSpeedMps;
+    final speedResult = speedEvaluator.evaluateRecording(
+      input.recording,
+      hand: spec.hand,
+      cell: spec.speedCell!,
+    );
+    final speedOk = speedResult.passed;
+    final speedMps = speedResult.measuredSpeedMps;
     final speedText = speedMps == null
         ? 'speed=n/a'
         : '${spec.speedCell!.metric == SpeedGateMetric.peak ? 'peak' : 'speed'}='
