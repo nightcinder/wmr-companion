@@ -146,6 +146,9 @@ jobs:
       # APK zips, no MobSF, no network.
       - name: MobSF inventory tests
         run: python3 -m unittest -v tool/test_mobsf_scan.py
+      # Fake-adb tests for the Aura sitting kit helper (preflight, start, collect).
+      - name: Aura sitting kit tests
+        run: ./tool/test_aura_sitting_kit.sh
       - name: pub.dev publish dry-run (every package in the publish set)
         run: |
           # A clean dry-run for all twelve published packages. The root pub

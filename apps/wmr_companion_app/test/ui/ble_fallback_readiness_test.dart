@@ -12,6 +12,7 @@ import 'package:wmr_ble/wmr_ble.dart';
 import 'package:wmr_companion/wmr_companion.dart'
     show CompositeBleTransport, CompositeLeg;
 import 'package:wmr_companion_app/services/bridge_token_store.dart';
+import 'package:wmr_companion_app/services/imu_recording.dart';
 import 'package:wmr_companion_app/services/known_bridge_store.dart';
 import 'package:wmr_companion_app/services/test_bundle.dart';
 import 'package:wmr_companion_app/services/test_bundle_export.dart';
@@ -23,6 +24,7 @@ import 'package:wmr_companion_app/ui/latency/latency_providers.dart';
 import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_core/services/capture_files.dart';
+import 'package:wmr_core/services/imu_log_files.dart';
 import 'package:wmr_core/services/latency_files.dart';
 import 'package:wmr_ws/wmr_ws.dart';
 
@@ -299,6 +301,9 @@ void main() {
         ),
         latencyStoreProvider.overrideWith((_) => LatencyStore(tmpRoot)),
         captureStoreProvider.overrideWith((_) => CaptureStore(tmpRoot)),
+        imuLogStoreProvider.overrideWith(
+          (_) => ImuLogStore(Directory('${tmpRoot.path}/imu')),
+        ),
         bundleDeviceInfoProvider.overrideWithValue(
           () async => const BundleDeviceInfo(
             appVersion: '0.3.28+1',

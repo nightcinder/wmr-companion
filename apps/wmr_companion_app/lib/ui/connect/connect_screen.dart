@@ -8,6 +8,7 @@ import 'package:wmr_ble/wmr_ble.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
 import 'package:wmr_ws/wmr_ws.dart';
 
+import '../../services/imu_recording.dart';
 import '../../services/test_bundle_export.dart';
 import '../bench/bench_screen.dart';
 import '../capture/capture_screen.dart';
@@ -486,8 +487,11 @@ class RealPanel extends ConsumerWidget {
                 child: const Text('Run guided bench'),
               ),
             ),
+            if (s.connected)
+              _actionOrder(9, _ImuRecordButton(mode: s.mode?.mode)),
           ],
         ),
+        const _ImuRecordStatus(),
         if (s.connected && s.mode != null) ...[
           const SizedBox(height: 8),
           StreamModeSelector(
@@ -1223,6 +1227,77 @@ class _ExportBundleButton extends ConsumerWidget {
           if (ui.exportError != null)
             Text(
               ui.exportError!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ImuRecordButton extends ConsumerWidget {
+  const _ImuRecordButton({this.mode});
+
+  final StreamMode? mode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final imu = ref.watch(imuRecordingProvider);
+    final notifier = ref.read(imuRecordingProvider.notifier);
+    final canStart = mode == null || mode!.carriesRecords;
+    return FilledButton.tonal(
+      key: const Key('imu-record-toggle'),
+      onPressed: imu.busy
+          ? null
+          : imu.recording
+          ? notifier.stop
+          : (canStart ? notifier.start : null),
+      child: Text(
+        imu.busy
+            ? 'IMU log...'
+            : imu.recording
+            ? 'Stop IMU log'
+            : 'Record raw IMU',
+      ),
+    );
+  }
+}
+
+class _ImuRecordStatus extends ConsumerWidget {
+  const _ImuRecordStatus();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final imu = ref.watch(imuRecordingProvider);
+    if (!imu.recording && imu.path == null && imu.error == null) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    final name = imu.path?.split(RegExp(r'[\\/]')).last;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (imu.recording)
+            Text(
+              'IMU log ($name): ${imu.recordsWritten} written, '
+              '${imu.recordsDropped} dropped',
+              key: const Key('imu-record-status'),
+              style: theme.textTheme.bodySmall,
+            )
+          else if (name != null)
+            Text(
+              'IMU log saved: $name (${imu.recordsWritten} written, '
+              '${imu.recordsDropped} dropped)',
+              key: const Key('imu-record-status'),
+              style: theme.textTheme.bodySmall,
+            ),
+          if (imu.error != null)
+            Text(
+              imu.error!,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.error,
               ),

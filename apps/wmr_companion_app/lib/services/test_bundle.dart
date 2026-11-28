@@ -321,6 +321,7 @@ class TestBundleInput {
     this.bridges = const [],
     this.latencyFiles = const [],
     this.captureFiles = const [],
+    this.imuFiles = const [],
     this.poseCaptures = const [],
     this.benchRun,
     this.benchRuntime,
@@ -367,6 +368,9 @@ class TestBundleInput {
 
   /// Every saved FF11 capture.
   final List<String> captureFiles;
+
+  /// Every saved raw `.wmrimu` recording.
+  final List<String> imuFiles;
 
   /// 6DoF pose recordings from the guided bench.
   final List<PoseCaptureFile> poseCaptures;
@@ -503,6 +507,23 @@ Future<TestBundle> writeTestBundle(
     present.add(
       'FF11 captures: ${captureNames.length} file(s) '
       '(${captureNames.join(', ')})',
+    );
+  }
+
+  final imuNames = <String>[];
+  for (final source in input.imuFiles) {
+    final name = 'imu/${_baseName(source)}';
+    final bytes = await _read(source);
+    if (bytes == null) {
+      missing.add('Raw IMU log `$name` — the saved file was missing.');
+      continue;
+    }
+    files[name] = bytes;
+    imuNames.add(name);
+  }
+  if (imuNames.isNotEmpty) {
+    present.add(
+      'Raw IMU logs: ${imuNames.length} file(s) (${imuNames.join(', ')})',
     );
   }
 

@@ -17,6 +17,7 @@ import '../ui/debug/debug_providers.dart';
 import '../ui/debug/stream_settings.dart';
 import '../ui/latency/latency_providers.dart';
 import 'firmware_identity.dart';
+import 'imu_recording.dart';
 import 'test_bundle.dart';
 
 /// App and device facts that go into the manifest and diagnostics.
@@ -164,6 +165,7 @@ final testBundleInputProvider = Provider<TestBundleInputBuilder>((ref) {
 
     final latencyStore = await ref.read(latencyStoreProvider.future);
     final captureStore = await ref.read(captureStoreProvider.future);
+    final imuStore = await ref.read(imuLogStoreProvider.future);
     final runs = latencyStore.list();
     final latest = runs.isEmpty ? null : runs.first;
     final firmwareSha = bridges.isEmpty
@@ -203,6 +205,7 @@ final testBundleInputProvider = Provider<TestBundleInputBuilder>((ref) {
       bridges: bridges,
       latencyFiles: latest?.paths ?? const [],
       captureFiles: [for (final capture in captureStore.list()) capture.path],
+      imuFiles: [for (final log in imuStore.list()) log.path],
       benchRun: run,
       poseCaptures: poseCapturesFromRun(run),
       benchRuntime: poseRuntimeFromRun(run),

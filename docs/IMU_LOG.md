@@ -1,9 +1,28 @@
 # Raw IMU log (`.wmrimu`)
 
-Status: **specified, not implemented.** No recorder, reader or file of this
-format exists in the code yet. This document is the format and the contract
-for the code that will write and read it. Nothing here has been run on a
-phone or against a bridge.
+Status: **implemented (`wmr_core` v1 subset); host-tested, not yet run on hardware.**
+The `wmr_core` recorder (`ImuLogRecorder`), file sink (`ImuLogFileSink`), store
+(`ImuLogStore`), reader (`WmrImuReader`), app recording toggle, and `TestBundle`
+export are implemented and host-tested against
+`packages/wmr_core/lib/services/imu_log_*.dart` (magic `WMRIMU01`). Nothing
+here has been run on a phone or against a bridge yet.
+
+Deviations from the full design below in the implemented `wmr_core` v1 code:
+
+- **Header and framing:** 64-byte `WMRIMU01` header without a JSON metadata
+  block, and a 2-byte `(type, length)` record prefix instead of `(type, aux, u16 len)`.
+- **`EVENT` (`0x03`):** 13-byte fixed record (`code`, `bridge`, `hand`,
+  `received_at_us`) with no `arg` or `text` fields (`transport_switch` and
+  `controller_connected` do not carry transport or FF17 model `arg`).
+- **`STATS` (`0x06`):** 32-byte record (`bridge`, `received_at_us`,
+  `records_written`, per-hand `sequence_gaps` and `out_of_order`); no `final`
+  flag, `echo_timeouts`, `bad_values`, `records_dropped`, or `bytes_written`.
+- **Unimplemented record/event types:** `ECHO`, `TRACK`, `MARK`, and
+  `writer_drop` events are not emitted by `ImuLogRecorder`.
+- **Buffering, rotation, and cap:** `ImuLogRecorder` hands off 16 KiB / 50 ms
+  chunks to `ImuLogFileSink` (rather than 250 ms / 64 KiB OS flushes); segment
+  rotation (64 MiB / 30 min), the 1 GiB size cap, and the 128 MiB free-space
+  check are not implemented.
 
 ## Why
 
@@ -310,14 +329,14 @@ The existing recorder is unchanged. Checked against
 
 | | Text capture | Raw IMU log |
 | --- | --- | --- |
-| Code | `CaptureRecorder`, `CaptureFormat`, `FileCaptureSink` | not implemented |
+| Code | `CaptureRecorder`, `CaptureFormat`, `FileCaptureSink` | `ImuLogRecorder`, `ImuLogFileSink`, `ImuLogStore`, `WmrImuReader` |
 | Format | UTF-8 text, first line `# wmr-capture v1`, header comment lines (`source`, `hand`, `mtu`, `started`), `@begin`/`@end` phase lines, one `F <seconds> <hand> <sequence> <92 hex digits>` line per frame | binary, this document |
 | Content | raw 46-byte FF11 frames of the hand the operator chose | decoded FF12/FF14 records of both hands |
 | Stream | needs `StreamMode.raw` (FF11) | needs `decoded` or `batched` |
 | Clock | phone arrival time relative to the file's start, six decimals | absolute transport monotonic microseconds, plus the bridge and controller clocks inside each record |
 | Files | `left-YYYYMMDD-HHMMSS.txt` / `right-...txt` in the documents directory | `imu-YYYYMMDD-HHMMSS-NNN.wmrimu` in `imu/` |
 | Consumer | WMR_Bridge `tools/analyze_capture.py` | the replay reader |
-| Flush | none until close (`FileCaptureSink.add` only queues text) | every 250 ms or 64 KiB |
+| Flush | none until close (`FileCaptureSink.add` only queues text) | 16 KiB / 50 ms chunk handoff to `ImuLogFileSink` |
 
 FF11, FF12 and FF14 are mutually exclusive on a bridge, so the two recorders
 cannot record the same bridge at the same time. The Capture screen switches

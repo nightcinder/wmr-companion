@@ -5,6 +5,14 @@ keeps its own changelog. This file records the release as a whole.
 
 ## Unreleased
 
+- Wired the `wmr_core` raw IMU recorder (`ImuLogRecorder`, `ImuLogFileSink`,
+  and `ImuLogStore`) into the companion app's Connect screen so testers can
+  start and stop `.wmrimu` recordings during a session without affecting the
+  receive path or per-hand counters.
+- Recorded `transport_switch`, `controller_connected`, and
+  `controller_disconnected` events into active `.wmrimu` sessions, and
+  included saved `.wmrimu` files under `imu/` in exported `TestBundle`
+  archives (ONY-1857).
 - `DroidDeckXrSink` and `DroidDeckOutput` enforce strictly increasing
   per-hand `sampleTimeNs` across FF14 batches, idle hands, 250 ms staleness
   clamping, transport clock switches, and stream restarts (ONY-1854).

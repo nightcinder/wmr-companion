@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wmr_ble/wmr_ble.dart';
 import 'package:wmr_ble/testing.dart';
 import 'package:wmr_companion/wmr_companion.dart';
+import 'package:wmr_companion_app/services/imu_recording.dart';
 import 'package:wmr_companion_app/services/test_bundle.dart';
 import 'package:wmr_companion_app/services/test_bundle_export.dart';
 import 'package:wmr_companion_app/ui/capture/capture_providers.dart';
@@ -21,6 +22,7 @@ import 'package:wmr_core/ble/fake_transport.dart';
 import 'package:wmr_core/ble/fake_wmr_bridge.dart';
 import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_core/services/capture_files.dart';
+import 'package:wmr_core/services/imu_log_files.dart';
 import 'package:wmr_core/services/latency_files.dart';
 import 'package:wmr_tracking_dispatch/wmr_tracking_dispatch.dart';
 import 'package:wmr_ws/wmr_ws.dart';
@@ -254,6 +256,9 @@ void main() {
           streamModeProvider.overrideWith(RawModeNotifier.new),
           latencyStoreProvider.overrideWith((ref) => LatencyStore(latencyDir)),
           captureStoreProvider.overrideWith((ref) => CaptureStore(captureDir)),
+          imuLogStoreProvider.overrideWith(
+            (ref) => ImuLogStore(Directory('${dir.path}/imu')),
+          ),
           bundleOutputDirectoryProvider.overrideWith(
             (ref) async => Directory('${dir.path}/out'),
           ),
@@ -396,6 +401,9 @@ void main() {
           streamModeProvider.overrideWith(RawModeNotifier.new),
           latencyStoreProvider.overrideWith((ref) => LatencyStore(latencyDir)),
           captureStoreProvider.overrideWith((ref) => CaptureStore(captureDir)),
+          imuLogStoreProvider.overrideWith(
+            (ref) => ImuLogStore(Directory('${dir.path}/imu')),
+          ),
           bundleDeviceInfoProvider.overrideWithValue(
             () async => const BundleDeviceInfo(
               appVersion: '0.2.2+4',
@@ -463,6 +471,9 @@ void main() {
           streamModeProvider.overrideWith(RawModeNotifier.new),
           latencyStoreProvider.overrideWith((ref) => LatencyStore(latencyDir)),
           captureStoreProvider.overrideWith((ref) => CaptureStore(captureDir)),
+          imuLogStoreProvider.overrideWith(
+            (ref) => ImuLogStore(Directory('${dir.path}/imu')),
+          ),
           bundleDeviceInfoProvider.overrideWithValue(
             () async => const BundleDeviceInfo(
               appVersion: '0.2.2+4',
@@ -545,6 +556,9 @@ void main() {
           ),
           latencyStoreProvider.overrideWith((ref) => LatencyStore(latencyDir)),
           captureStoreProvider.overrideWith((ref) => CaptureStore(captureDir)),
+          imuLogStoreProvider.overrideWith(
+            (ref) => ImuLogStore(Directory('${dir.path}/imu')),
+          ),
           bundleDeviceInfoProvider.overrideWithValue(
             () async => const BundleDeviceInfo(
               appVersion: '0.2.2+4',
@@ -658,6 +672,9 @@ void main() {
         ),
         captureStoreProvider.overrideWith(
           (ref) => CaptureStore(Directory('${dir.path}/captures')),
+        ),
+        imuLogStoreProvider.overrideWith(
+          (ref) => ImuLogStore(Directory('${dir.path}/imu')),
         ),
         bundleOutputDirectoryProvider.overrideWith(
           (ref) async => Directory('${dir.path}/out'),
