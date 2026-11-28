@@ -1,9 +1,11 @@
 # Raw IMU log (`.wmrimu`)
 
-Status: **specified, not implemented.** No recorder, reader or file of this
-format exists in the code yet. This document is the format and the contract
-for the code that will write and read it. Nothing here has been run on a
-phone or against a bridge.
+Status: **implemented (v1); host-tested, not yet run on hardware.** The
+`wmr_core` recorder (`ImuLogRecorder`), file sink (`ImuLogFileSink`), store
+(`ImuLogStore`), reader (`WmrImuReader`), app recording toggle, and `TestBundle`
+export are implemented and host-tested against
+`packages/wmr_core/lib/services/imu_log_*.dart`. Nothing here has been run on
+a phone or against a bridge yet.
 
 ## Why
 

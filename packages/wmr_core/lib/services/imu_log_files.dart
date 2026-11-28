@@ -97,3 +97,60 @@ class ImuLogFileSink implements ImuLogSink {
     }
   }
 }
+
+/// A saved raw IMU log (`.wmrimu`).
+class SavedImuLog {
+  const SavedImuLog(this.path, this.bytes, this.modified);
+
+  final String path;
+  final int bytes;
+  final DateTime modified;
+
+  String get name => path.split(RegExp(r'[\\/]')).last;
+}
+
+/// Raw IMU logs in one directory (`imu/` under the app documents directory in
+/// the app).
+class ImuLogStore {
+  ImuLogStore(this.directory);
+
+  final Directory directory;
+
+  static final RegExp _fileName = RegExp(r'^imu-\d{8}-\d{6}-\d{3}\.wmrimu$');
+
+  static String fileName(DateTime t, {int segment = 0}) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    final seg = segment.toString().padLeft(3, '0');
+    return 'imu-${t.year}${two(t.month)}${two(t.day)}-'
+        '${two(t.hour)}${two(t.minute)}${two(t.second)}-$seg.wmrimu';
+  }
+
+  /// Creates a new segment file path without overwriting an existing one.
+  File newFile(DateTime now, {int segment = 0}) {
+    directory.createSync(recursive: true);
+    final sep = Platform.pathSeparator;
+    var seg = segment;
+    while (true) {
+      final candidate = File(
+        '${directory.path}$sep${fileName(now, segment: seg)}',
+      );
+      if (!candidate.existsSync()) return candidate;
+      seg++;
+    }
+  }
+
+  /// Newest first.
+  List<SavedImuLog> list() {
+    if (!directory.existsSync()) return const [];
+    final out = <SavedImuLog>[];
+    for (final e in directory.listSync()) {
+      if (e is! File) continue;
+      final name = e.uri.pathSegments.last;
+      if (!_fileName.hasMatch(name)) continue;
+      final stat = e.statSync();
+      out.add(SavedImuLog(e.path, stat.size, stat.modified));
+    }
+    out.sort((a, b) => b.modified.compareTo(a.modified));
+    return out;
+  }
+}

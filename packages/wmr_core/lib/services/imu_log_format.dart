@@ -57,6 +57,14 @@ const int imuLogStatsLength = 32;
 const int imuLogBridgeAll = 0xff;
 const int imuLogHandNone = 0xff;
 
+/// Event codes for `0x03 EVENT` records (docs/IMU_LOG.md).
+const int imuLogEventLinkUp = 1;
+const int imuLogEventLinkDown = 2;
+const int imuLogEventTransportSwitch = 5;
+const int imuLogEventControllerConnected = 6;
+const int imuLogEventControllerDisconnected = 7;
+const int imuLogEventWriterDrop = 11;
+
 const List<int> imuLogMagic = [
   0x57, 0x4d, 0x52, 0x49, 0x4d, 0x55, 0x30, 0x31, // "WMRIMU01"
 ];
