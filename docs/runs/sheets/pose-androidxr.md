@@ -8,12 +8,12 @@ Gates: 1, 2, 6 (optional), 7, 8. See [GATES.md](../../tracking/GATES.md).
 |---|---|
 | Headset | Android XR device with an outward passthrough camera: Samsung Galaxy XR, Aura or similar, or a dev kit. Record model and Android version. |
 | Bridge | One board on `main`, flashed, powered, both controllers paired and awake. Record firmware SHA and boot banner. |
-| App | Signed v0.3.27-rc.2 unified APK (`com.onyxlens.wmr_companion`, `versionCode` 2035, `versionName` 0.3.27). It carries Android XR, VITURE, and XREAL tracking; no manual build flags are needed. Record the commit. |
+| App | Signed v0.3.27-rc.4 unified APK (`com.onyxlens.wmr_companion`, `versionCode` 2035, `versionName` 0.3.27). It carries Android XR, VITURE, and XREAL tracking; no manual build flags are needed. Record the commit. |
 | Permissions | `CAMERA`, `SCENE_UNDERSTANDING_COARSE`, `HAND_TRACKING`, `HEAD_TRACKING` declared. `SCENE_UNDERSTANDING_FINE` ("Precise movement and area data") must not be requested; its appearance is a regression. |
 | Tooling | `adb`, a terminal, logcat capture. |
 | Controllers | Both charged, connected and awake for the sitting. |
 
-Download: `https://github.com/nightcinder/wmr-companion/releases/download/v0.3.27-rc.2/wmr-companion-0.3.27-rc.2-unified-arm64-v8a.apk` (SHA-256 `473cf034cb9ca8ae29d3e439b76fffecedea572a136042bd2920c88f1ffbacd1`). Install: `adb install -r wmr-companion-0.3.27-rc.2-unified-arm64-v8a.apk`. The debug overlay shows "Attached androidXr tracking" when running on an Android XR device.
+Download: `https://github.com/nightcinder/wmr-companion/releases/download/v0.3.27-rc.4/wmr-companion-0.3.27-rc.4-unified-arm64-v8a.apk` (SHA-256 `6d7f3a73fd6ab9e632f0ac0ed2218fa96be84729af627408829e0fae6724787c`). Install: `adb install -r wmr-companion-0.3.27-rc.4-unified-arm64-v8a.apk`. The debug overlay shows "Attached androidXr tracking" when running on an Android XR device.
 
 ## 2. Setup, once per sitting
 1. Put the bridge in place, controllers on taped marks ~0.5 m away. Photo the setup.
@@ -162,7 +162,7 @@ Run this sitting in order on an XREAL Aura headset with a Raspberry Pi 3B+ bridg
 
 ### 11.2 Aura adb installs and DroidDeck check
 
-1. Install the companion APK on Aura from a computer over `adb`: `adb install -r wmr-companion-0.3.27-rc.2-unified-arm64-v8a.apk`.
+1. Install the companion APK on Aura from a computer over `adb`: `adb install -r wmr-companion-0.3.27-rc.4-unified-arm64-v8a.apk`.
 2. Make sure that the installed DroidDeck build on Aura is at or after `nightcinder/DroidDeck` `android-xr` commit `eb03e88`. Run `adb shell pm path <droiddeck-package>` and `adb shell dumpsys package <droiddeck-package> | grep -E "versionName|lastUpdateTime"`. If it predates `eb03e88`, rebuild and install from commit `dcbc017d`.
 3. Start logcat on the computer before starting the tests: `adb logcat -v threadtime > aura-sitting-<YYYYMMDD>.log`.
 4. Host helper (instead of step 3): run `tool/aura_sitting_kit.sh preflight` (pass `--droiddeck-package <droiddeck-package>` if needed) to verify the connected device, pinned companion `versionName`/`versionCode`, and DroidDeck package lines, and `tool/aura_sitting_kit.sh start --dir <evidence-dir>` to start logcat.
