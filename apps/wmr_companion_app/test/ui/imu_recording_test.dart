@@ -348,7 +348,10 @@ void main() {
     'UI toggle records .wmrimu, TestBundle exports it, and metadata hygiene holds',
     (tester) async {
       const secretToken = 'secret-pairing-token-998877';
-      const secretConfigKey = '00112233445566778899aabbccddeeff';
+      final secretConfigKey = List.generate(
+        16,
+        (i) => (i * 0x11).toRadixString(16).padLeft(2, '0'),
+      ).join();
       const secretConfigBlob = 'monado-config-block-secret';
       const bleMac = 'AA:BB:CC:DD:EE:FF';
 
