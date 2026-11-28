@@ -135,6 +135,21 @@ class Gate7Fixture {
     if (document is! Map<String, Object?>) {
       throw const Gate7Exception('fixture must be a JSON object');
     }
+    return fromJson(
+      document,
+      defaultName: path,
+      resolveCapture: (capture) => File(capture).isAbsolute
+          ? capture
+          : '${file.absolute.parent.path}${Platform.pathSeparator}$capture',
+    );
+  }
+
+  /// Parses a gate 7 fixture from an already-decoded JSON [document].
+  static Gate7Fixture fromJson(
+    Map<String, Object?> document, {
+    required String defaultName,
+    String Function(String capture)? resolveCapture,
+  }) {
     if (document['format'] != gate7FixtureFormat) {
       throw Gate7Exception('fixture format must be "$gate7FixtureFormat"');
     }
@@ -155,11 +170,13 @@ class Gate7Fixture {
     if (head is! Map<String, Object?>) {
       throw const Gate7Exception('fixture.head must be an object');
     }
-    final resolvedCapture = File(capture).isAbsolute
+    final resolvedCapture = resolveCapture == null
         ? capture
-        : '${file.absolute.parent.path}${Platform.pathSeparator}$capture';
+        : resolveCapture(capture);
     return Gate7Fixture(
-      name: document['name'] is String ? document['name']! as String : path,
+      name: document['name'] is String
+          ? document['name']! as String
+          : defaultName,
       capturePath: resolvedCapture,
       captureName: capture,
       hand: hand as String,
@@ -224,10 +241,19 @@ class ControllerCapture {
     if (!file.existsSync()) {
       throw Gate7Exception('capture not found: $path');
     }
+    return parse(file.readAsStringSync(), path: path, hand: hand);
+  }
+
+  /// Parses controller arrival timestamps from raw WMR capture text.
+  static ControllerCapture parse(
+    String content, {
+    required String path,
+    required String hand,
+  }) {
     final handField = hand == 'right' ? 1 : 0;
     final received = <int>[];
     var lineNumber = 0;
-    for (final rawLine in file.readAsLinesSync()) {
+    for (final rawLine in const LineSplitter().convert(content)) {
       lineNumber++;
       final line = rawLine.trim();
       if (line.isEmpty || line.startsWith('#') || line.startsWith('@')) {

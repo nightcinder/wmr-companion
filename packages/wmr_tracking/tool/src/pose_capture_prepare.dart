@@ -620,7 +620,7 @@ List<RecordingInput> readRecordingDirectory(
 }
 
 /// Reads the pose files out of a tester bundle zip.
-List<RecordingInput> readTesterBundle(File bundle) {
+List<RecordingInput> readTesterBundle(File bundle, {bool allowEmpty = false}) {
   if (!bundle.existsSync()) {
     throw PosePrepareException('no such bundle: ${bundle.path}');
   }
@@ -637,6 +637,19 @@ List<RecordingInput> readTesterBundle(File bundle) {
   } on ArchiveException catch (error) {
     throw PosePrepareException('${bundle.path}: ${error.message}', error);
   }
+  return readTesterBundleArchive(
+    archive,
+    sourceName: bundle.path,
+    allowEmpty: allowEmpty,
+  );
+}
+
+/// Reads the pose files out of an already-decoded tester bundle [archive].
+List<RecordingInput> readTesterBundleArchive(
+  Archive archive, {
+  String sourceName = 'bundle',
+  bool allowEmpty = false,
+}) {
   final labelsByName = _bundleLabels(archive);
   final inputs = <RecordingInput>[];
   for (final file in archive.files) {
@@ -659,9 +672,9 @@ List<RecordingInput> readTesterBundle(File bundle) {
       ),
     );
   }
-  if (inputs.isEmpty) {
+  if (inputs.isEmpty && !allowEmpty) {
     throw PosePrepareException(
-      'no pose files in ${bundle.path}; expected pose_capture_*.json at the '
+      'no pose files in $sourceName; expected pose_capture_*.json at the '
       'archive root.',
     );
   }

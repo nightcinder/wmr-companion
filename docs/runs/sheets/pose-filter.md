@@ -87,6 +87,9 @@ The guided bench (`apps/wmr_companion_app/lib/ui/bench/`) writes the 6-run corpu
 From `packages/wmr_tracking`:
 
 ```bash
+# 0. print the Aura sheet pass/fail verdict table from the tester bundle
+dart run tool/bundle_verdict_report.dart --bundle wmr-ext-20261030.zip
+
 # 1. convert the tester bundle into tuner captures
 dart run tool/pose_capture_prepare.dart --bundle wmr-ext-20261030.zip
 

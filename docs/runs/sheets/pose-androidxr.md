@@ -131,6 +131,12 @@ Make sure that segment D stays within the 10-50 cm/s speed band. The tuner drops
 ## 9. Send
 Capture per gate: logcat `pose-androidxr-<gate>-<timestamp>.log`; exported JSON/CSV; bridge serial `pose-androidxr-serial-<timestamp>.txt`; setup and permission-dialog photos. Zip as `pose-androidxr-<YYYYMMDD>.zip`, record its SHA-256, and attach it with the filled tables. If a file is missing, say which; do not reconstruct numbers.
 
+To generate the §10 / §11.6 verdict table from an exported TestBundle zip (run from `packages/wmr_tracking`):
+
+```bash
+dart run tool/bundle_verdict_report.dart --bundle path/to/wmr-ext-YYYYMMDD.zip
+```
+
 Host helper: run `tool/aura_sitting_kit.sh collect --dir <evidence-dir>` to stop logcat, write `SHA256SUMS.txt`, zip into `pose-androidxr-<YYYYMMDD>.zip`, and list any missing expected files.
 
 ## 10. Pass/fail for 1.0
