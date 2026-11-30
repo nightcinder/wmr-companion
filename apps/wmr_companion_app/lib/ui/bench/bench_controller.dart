@@ -128,12 +128,6 @@ final benchControllerProvider =
       BenchController.new,
     );
 
-/// The mode the wizard opens in.
-///
-/// A VITURE Pro Neckband with no bridge is the hand-tracking-only case: the
-/// Unity runtime supplies hands, and every bridge step would skip. Opening in
-/// 3DoF only there makes the tester think hand tracking never started. A
-/// connected bridge, another host, or no attached hand source keeps 3DoF only.
 /// Whether the Luma Ultra only gates (LED photo, Carina steps) apply. They are
 /// dropped when the runtime resolved to a vendor other than VITURE, such as
 /// Android XR on Aura.
@@ -151,6 +145,12 @@ final benchLumaGatesProvider = Provider<bool>((ref) {
   }
 });
 
+/// The mode the wizard opens in.
+///
+/// A VITURE Pro Neckband with no bridge is the hand-tracking-only case: the
+/// Unity runtime supplies hands, and every bridge step would skip. Opening in
+/// 3DoF only there makes the tester think hand tracking never started. A
+/// connected bridge, another host, or no attached hand source keeps 3DoF only.
 final benchDefaultModeProvider = Provider<BenchMode>((ref) {
   if (ref.watch(realDeviceProvider.select((s) => s.connected))) {
     return BenchMode.threeDofOnly;
