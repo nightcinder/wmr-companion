@@ -713,6 +713,10 @@ class RealBenchSession implements BenchSession {
           'samples': result.samples,
           'seconds': result.seconds,
           'anchor_rate_hz': result.anchorRateHz,
+          if (result.sourceShare?.handAnchorFraction != null)
+            'hand_anchor_fraction': result.sourceShare!.handAnchorFraction,
+          if (result.sourceShare?.headRelativeFraction != null)
+            'head_relative_fraction': result.sourceShare!.headRelativeFraction,
           'provenance': result.provenance,
           if (result.diagnostics.isNotEmpty) 'diagnostics': result.diagnostics,
           if (gate != null) 'speed_gate': gate.toJson(),

@@ -275,6 +275,8 @@ class PoseCaptureFile {
     required this.segment,
     this.run = 1,
     this.anchorRateHz,
+    this.handAnchorFraction,
+    this.headRelativeFraction,
   });
 
   final String path;
@@ -294,6 +296,12 @@ class PoseCaptureFile {
   /// Measured anchor rate recorded in the pose file's provenance block.
   final double? anchorRateHz;
 
+  /// Share of fused samples positioned by the hand anchor (0..1).
+  final double? handAnchorFraction;
+
+  /// Share of fused samples positioned by the `headRelative` fallback (0..1).
+  final double? headRelativeFraction;
+
   String get fileName => path.split(RegExp(r'[\\/]')).last;
 
   Map<String, Object?> toJson() => {
@@ -303,6 +311,9 @@ class PoseCaptureFile {
     'segment': segment,
     'run': run,
     if (anchorRateHz != null) 'anchor_rate_hz': anchorRateHz,
+    if (handAnchorFraction != null) 'hand_anchor_fraction': handAnchorFraction,
+    if (headRelativeFraction != null)
+      'head_relative_fraction': headRelativeFraction,
   };
 }
 
@@ -829,9 +840,10 @@ String _manifest(TestBundleInput input) {
       ..writeln()
       ..writeln(
         '| File | Hand | Segment | Run | Status | Samples '
-        '| Anchor Hz | Speed gate | Speed cm/s | Reason |',
+        '| Anchor Hz | Anchor % | headRelative % | Speed gate '
+        '| Speed cm/s | Reason |',
       )
-      ..writeln('|---|---|---|---|---:|---:|---:|---|---:|---|');
+      ..writeln('|---|---|---|---|---:|---:|---:|---:|---:|---|---:|---|');
     for (final segment in poseSegments) {
       final file = segment['file'] as String?;
       final rate = segment['anchor_rate_hz'];
@@ -849,6 +861,8 @@ String _manifest(TestBundleInput input) {
         '| ${segment['status'] ?? '—'} '
         '| ${segment['samples'] ?? '—'} '
         '| ${rate is num ? rate.toStringAsFixed(1) : '—'} '
+        '| ${_percent(segment['hand_anchor_fraction'])} '
+        '| ${_percent(segment['head_relative_fraction'])} '
         '| ${gateData?['status'] ?? '—'} '
         '| ${speed is num ? (speed * 100).toStringAsFixed(1) : '—'} '
         '| ${segment['reason'] ?? '—'} |',
@@ -862,6 +876,9 @@ String _manifest(TestBundleInput input) {
   );
   return buffer.toString();
 }
+
+String _percent(Object? fraction) =>
+    fraction is num ? '${(fraction * 100).toStringAsFixed(1)}%' : '—';
 
 /// Segment rows from a pose step, or an empty list when the run had none.
 List<Map<String, Object?>> _poseSegments(BenchBundleRun? bench) {

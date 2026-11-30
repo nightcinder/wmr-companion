@@ -350,3 +350,65 @@ Object? _stable(Object? value) {
   }
   return value;
 }
+
+/// How often each [ControllerPoseSource] positioned one hand in a recording.
+///
+/// Counts the samples that carry a fused pose for the hand. A high
+/// [headRelativeFraction] means the run mostly measured the fallback, not the
+/// hand anchor, so its lag and jitter numbers say little about the anchor.
+class PoseSourceShare {
+  const PoseSourceShare({
+    required this.samples,
+    required this.handAnchor,
+    required this.headRelative,
+  });
+
+  /// Counts the sources in [poses] (null entries are skipped).
+  factory PoseSourceShare.of(Iterable<ControllerPose?> poses) {
+    var total = 0;
+    var anchor = 0;
+    var head = 0;
+    for (final pose in poses) {
+      if (pose == null) continue;
+      total++;
+      switch (pose.source) {
+        case ControllerPoseSource.handAnchor:
+          anchor++;
+        case ControllerPoseSource.headRelative:
+          head++;
+        case ControllerPoseSource.runtimeController:
+        case ControllerPoseSource.orientationOnly:
+          break;
+      }
+    }
+    return PoseSourceShare(
+      samples: total,
+      handAnchor: anchor,
+      headRelative: head,
+    );
+  }
+
+  /// Share of [hand] in a decoded [recording].
+  factory PoseSourceShare.fromRecording(
+    PoseRecording recording, {
+    required TrackedHand hand,
+  }) => PoseSourceShare.of(
+    recording.samples.map(
+      (sample) => hand == TrackedHand.left ? sample.left : sample.right,
+    ),
+  );
+
+  final int samples;
+  final int handAnchor;
+  final int headRelative;
+
+  double? get handAnchorFraction => samples == 0 ? null : handAnchor / samples;
+  double? get headRelativeFraction =>
+      samples == 0 ? null : headRelative / samples;
+
+  /// `anchor 78.0% / headRelative 22.0%`, or `n/a` with no fused samples.
+  String get label => samples == 0
+      ? 'n/a'
+      : 'anchor ${(handAnchor * 100 / samples).toStringAsFixed(1)}% / '
+            'headRelative ${(headRelative * 100 / samples).toStringAsFixed(1)}%';
+}

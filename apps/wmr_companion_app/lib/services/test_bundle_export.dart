@@ -291,6 +291,8 @@ List<PoseCaptureFile> poseCapturesFromRun(BenchBundleRun? run) {
       if (hand is! String || name is! String) continue;
       final run = segment['run'];
       final rate = segment['anchor_rate_hz'];
+      final anchorShare = segment['hand_anchor_fraction'];
+      final headShare = segment['head_relative_fraction'];
       captures.add(
         PoseCaptureFile(
           path: path,
@@ -299,6 +301,10 @@ List<PoseCaptureFile> poseCapturesFromRun(BenchBundleRun? run) {
           segment: name,
           run: run is int ? run : 1,
           anchorRateHz: rate is num ? rate.toDouble() : null,
+          handAnchorFraction: anchorShare is num
+              ? anchorShare.toDouble()
+              : null,
+          headRelativeFraction: headShare is num ? headShare.toDouble() : null,
         ),
       );
     }

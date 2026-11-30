@@ -148,6 +148,29 @@ void main() {
     expect(corpus.paths, contains('viture/right/occlusion/run1.json'));
   });
 
+  test('a corpus with every scored class and no occlusion is complete', () {
+    final corpus = prepareCorpus(
+      _shortCorpus().where((i) => !i.fileName.contains('occlusion')).toList(),
+    );
+
+    expect(corpus.isComplete, isTrue);
+    expect(corpus.missingCells, isEmpty);
+    expect(corpus.captures, hasLength(5));
+    expect(
+      corpus.coverage.toMarkdown(),
+      contains('0/1 diagnostic, not recorded'),
+    );
+  });
+
+  test('a corpus missing a scored class is incomplete', () {
+    final corpus = prepareCorpus(
+      _shortCorpus().where((i) => !i.fileName.contains('medium_pan')).toList(),
+    );
+
+    expect(corpus.isComplete, isFalse);
+    expect(corpus.missingCells, isNotEmpty);
+  });
+
   test('refuses a 6-run run shorter than the 14 s floor', () {
     final inputs = [
       for (final input in _shortCorpus())

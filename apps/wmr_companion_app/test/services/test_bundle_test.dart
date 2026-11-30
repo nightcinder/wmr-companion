@@ -155,7 +155,7 @@ void main() {
     expect(
       manifest,
       contains(
-        '| — | LEFT | drifting | 1 | skipped | — | — | — | — | '
+        '| — | LEFT | drifting | 1 | skipped | — | — | — | — | — | — | '
         'skipped by tester |',
       ),
     );
@@ -674,6 +674,8 @@ void main() {
                   'segment': 'fastFlick',
                   'status': 'done',
                   'samples': 30,
+                  'hand_anchor_fraction': 0.78,
+                  'head_relative_fraction': 0.22,
                   'speed_gate': {
                     'cell': 'fastFlick',
                     'status': 'warning',
@@ -729,10 +731,11 @@ void main() {
     expect(manifest, contains('## 6DoF pose captures'));
     expect(manifest, contains('pose_capture_fake_left_still.json'));
     expect(manifest, contains('| LEFT | still | 1 | done | 30 |'));
-    expect(manifest, contains('| Speed gate | Speed cm/s |'));
+    expect(manifest, contains('| Anchor % | headRelative % | Speed gate |'));
     expect(manifest, contains('| pass | 0.8 |'));
     expect(manifest, contains('pose_capture_fake_right_fastFlick.json'));
     expect(manifest, contains('| warning | 100.0 |'));
+    expect(manifest, contains('| 78.0% | 22.0% | warning |'));
   });
 
   test(

@@ -8,6 +8,7 @@ import 'package:vector_math/vector_math_64.dart';
 import 'package:wmr_tracking/wmr_tracking.dart';
 
 import '../tool/src/bundle_verdict_report.dart';
+import '../tool/src/pose_filter_tuning.dart';
 
 PoseRecording _syntheticRecording({
   required TrackedHand hand,
@@ -95,6 +96,7 @@ File _writeBundle(
 
 Map<String, List<int>> _fullBundleEntries({
   bool includeGate7 = true,
+  bool includeOcclusion = true,
   bool withProvenance = true,
   Duration stillSpan = const Duration(seconds: 15),
   Vector3 Function(double t) stillPos = _stillPos,
@@ -135,13 +137,14 @@ Map<String, List<int>> _fullBundleEntries({
       positionAt: _fastFlickPos,
       withProvenance: withProvenance,
     ),
-    'pose_capture_androidXr_right_occlusion.json': _syntheticRecording(
-      hand: TrackedHand.right,
-      segment: 'occlusion',
-      span: const Duration(seconds: 15),
-      positionAt: _slowPanPos,
-      withProvenance: withProvenance,
-    ),
+    if (includeOcclusion)
+      'pose_capture_androidXr_right_occlusion.json': _syntheticRecording(
+        hand: TrackedHand.right,
+        segment: 'occlusion',
+        span: const Duration(seconds: 15),
+        positionAt: _slowPanPos,
+        withProvenance: withProvenance,
+      ),
   };
 
   final entries = <String, List<int>>{
@@ -186,13 +189,14 @@ Map<String, List<int>> _fullBundleEntries({
               'segment': 'fast_flick',
               'run': 1,
             },
-            {
-              'file': 'pose_capture_androidXr_right_occlusion.json',
-              'runtime': 'androidXr',
-              'hand': 'right',
-              'segment': 'occlusion',
-              'run': 1,
-            },
+            if (includeOcclusion)
+              {
+                'file': 'pose_capture_androidXr_right_occlusion.json',
+                'runtime': 'androidXr',
+                'hand': 'right',
+                'segment': 'occlusion',
+                'run': 1,
+              },
           ],
         }),
       ),
@@ -214,6 +218,58 @@ Map<String, List<int>> _fullBundleEntries({
 
 void main() {
   late Directory temp;
+
+  test('PoseSourceShare reports a 22% headRelative run', () {
+    ControllerPose pose(ControllerPoseSource source) => ControllerPose(
+      hand: TrackedHand.right,
+      hostTimeNs: 0,
+      orientation: Quaternion.identity(),
+      source: source,
+    );
+    final share = PoseSourceShare.of([
+      for (var i = 0; i < 100; i++)
+        pose(
+          i < 22
+              ? ControllerPoseSource.headRelative
+              : ControllerPoseSource.handAnchor,
+        ),
+    ]);
+
+    expect(share.headRelativeFraction, closeTo(0.22, 1e-9));
+    expect(share.label, contains('headRelative 22.0%'));
+  });
+
+  group('scoredCellStatus for the fast-flick cell', () {
+    const cell = SpeedGateCell.fastFlick;
+    SpeedGateResult gate({required int inBand}) => SpeedGateResult(
+      cell: cell,
+      status: SpeedGateStatus.warning,
+      sampleCount: 100,
+      gatedSamples: 100,
+      inBandSamples: inBand,
+      medianSpeedMps: 1.0,
+      peakSpeedMps: 2.227,
+      reason: 'peak out of band',
+    );
+
+    ReportRowStatus status(double lagMs, {int inBand = 12}) => scoredCellStatus(
+      metricOk: lagMs <= poseFilterLagLimitMs,
+      speedPassed: gate(inBand: inBand).passed,
+      inBandSamples: gate(inBand: inBand).inBandSamples,
+    );
+
+    test('peak 2.227 m/s with L 7 ms is a warning', () {
+      expect(status(7), ReportRowStatus.warning);
+    });
+
+    test('peak 2.227 m/s with L 25 ms fails', () {
+      expect(status(25), ReportRowStatus.fail);
+    });
+
+    test('no sample in band fails even when lag passes', () {
+      expect(status(7, inBand: 0), ReportRowStatus.fail);
+    });
+  });
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('wmr_bundle_verdict_test_');
@@ -252,6 +308,20 @@ void main() {
     expect(md, contains('ONY-1338 control: trigger (analog)'));
     expect(md, contains('HID-role restore check (R1)'));
     expect(md, contains('OS key-leak check'));
+  });
+
+  test('no occlusion run is diagnostic, not missing, and exits 0', () {
+    final bundle = _writeBundle(
+      temp,
+      'no_occlusion.zip',
+      entries: _fullBundleEntries(includeOcclusion: false),
+    );
+    final report = evaluateTestBundle(bundle);
+
+    expect(report.exitCode, 0);
+    final row = report.rows.firstWhere((r) => r.item.contains('occlusion'));
+    expect(row.status, ReportRowStatus.pass);
+    expect(row.verdict, 'diagnostic, not recorded');
   });
 
   test('one speed cell over its threshold exits 1', () {
