@@ -1,9 +1,9 @@
 # Pose filter tuning against recorded captures 
-Status: **blocked awaiting a scorable capture. No constants chosen.**
+Status: **No constants chosen; the published defaults stay. Android XR is recorded as filter-non-limiting (Option C, `filter-spec` rev 5 note): its 1.0 pose gate is lag only, plus a SteamVR visible-jitter check. VITURE and XREAL still need their own captures.**
 
-Normative source:  `filter-spec` rev 4, including its note on the 6-run default. Where this sheet and that document disagree, the document wins. Revision 1's grid, speeds and acceptance text are superseded.
+Normative source:  `filter-spec` rev 4, including its note on the 6-run default, as amended by the rev 5 note (Option C) for Android XR. Where this sheet and that document disagree, the document wins. Revision 1's grid, speeds and acceptance text are superseded.
 
-Two complete 6-run Android XR corpora have been replayed. Neither full 4,264-point grid has a passing point, so the published defaults stay. Lag passes with margin. The next capture needs the section 8 prompts: forearm resting on a table, and D moving at 10-50 cm/s.
+Two complete 6-run Android XR corpora and the 2026-11-29 five-run corpus have been replayed. No full 4,264-point grid has a passing point, so the published defaults stay. Lag passes with margin. The 2026-11-29 capture is the first with a braced S and an in-band D; it misses `J` by 0.054 mm and `J_D` by about 11x, and the grid cannot move either.
 ## What landed
 `packages/wmr_tracking/lib/src/fusion.dart` keeps the One Euro structure:
 
@@ -36,6 +36,7 @@ Per point the harness reports static jitter `J`, drift jitter `J_D`, median best
 |---|---|---|---|---|---|
 | Android XR 2026-11-03 | 0.3.15 `591ac18` | 1.514 (range 1.514-1.525) | 7.576 (range 7.562-7.594) | 10 / 1 / 7 | 0 of 4,264 |
 | Android XR 2026-11-05 | 0.3.16 `903f03f` | 1.009 (range 1.009-1.014) | not scorable | 10 / 2 / 7 | 0 of 4,264 |
+| Android XR 2026-11-29 | 0.3.27 `8ff1265` | 0.554 (range 0.554-0.558) | 8.602 (range 8.602-8.843) | 10 / 1 / 7 | 0 of 4,264 |
 
 The 2026-11-05 lowest-`J` point is `minCutoff 1.0`, `beta 0.00`, `dCutoff 0.5`: `J = 1.009 mm`, `J_D = 0.000 mm` because no sample is scorable, `L` slow 11 ms, median 6 ms, `t90 76.4 ms`. The tuner chose no constant and exited 1. The full dump is reproducible with the command below; it is not kept in the tree.
 
@@ -50,15 +51,27 @@ The 2026-11-05 lowest-`J` point is `minCutoff 1.0`, `beta 0.00`, `dCutoff 0.5`: 
 | fast flick | — | — | — | — | 7 | 7 | 7 | 7 | 76.4 | 76.4 |
 | occlusion | — | — | — | — | 1 | 1 | 3 | 3 | — | — |
 
-`after` repeats the published defaults (`minCutoff = 1 Hz`, `beta = 0.02`, `dCutoff = 1 Hz`). The still run moves 15 x 8 x 16 mm peak to peak over 15 s and still wanders about 1.0 mm RMS in the last 10 s; the filter changes `J` by at most 0.005 mm across the grid, so the filter is not limiting. D has a median speed of 1.16 cm/s: 42 samples touch the 10-50 cm/s band in the first second, and none survive the one-second warm-up gate.
+2026-11-29 segment summary (published defaults; `before` is the raw input; `—` means not measured; reproduce with `dart run tool/pose_filter_tune.dart --captures test/fixtures/pose_filter_captures/hardware/androidXr-20261129`):
+
+| Segment | `J` before | `J` after | `J_D` before | `J_D` after | `L` median before | `L` median after | `t90` after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| still | 0.560 | 0.554 | — | — | — | — | — |
+| held, drifting | — | — | 8.953 | 8.633 | — | — | — |
+| slow pan | — | — | — | — | 10 | 10 | — |
+| medium pan | — | — | — | — | 1 | 1 | — |
+| fast flick | — | — | — | — | 7 | 7 | 36.7 ms |
+
+Option C reading (user decision on ONY-1889 child 2): the tester held the still hand steady, so `J = 0.554 mm` is recorded as Android XR's tracking floor, not hand tremor. `J_D` rises with wander speed (8.95 mm raw at a median 25.2 cm/s; 5.06 mm raw at 12.3 cm/s in the same-day bundle B take, not committed), so 8.60 mm at 25 cm/s is recorded as a floor that may include hand wander. Off-pace runs are warnings, not fails: the fast-flick peak window ran 222.7 cm/s against the 112.5-187.5 cm/s band, and lag on in-band samples is 7 ms. The still hand moved at a median 0.1 cm/s.
+
+2026-11-05 note: `after` repeats the published defaults (`minCutoff = 1 Hz`, `beta = 0.02`, `dCutoff = 1 Hz`). The still run moves 15 x 8 x 16 mm peak to peak over 15 s and still wanders about 1.0 mm RMS in the last 10 s; the filter changes `J` by at most 0.005 mm across the grid, so the filter is not limiting. D has a median speed of 1.16 cm/s: 42 samples touch the 10-50 cm/s band in the first second, and none survive the one-second warm-up gate.
 
 ## Acceptance
-Per runtime, from `filter-spec` rev 4 sections 1 and 8:
+Per runtime, from `filter-spec` rev 4 sections 1 and 8. For Android XR the `J` and `J_D` rows are recorded, not gated (rev 5 note, Option C); lag and the SteamVR visible-jitter check gate:
 
 | Metric | Bar | Applies to |
 |---|---|---|
-| Jitter `J` (RMS from a 1 s moving mean; last 10 s of S, first 2 s and >2 cm/s dropped) | <= 0.5 mm | segment S, every runtime |
-| Jitter `J_D` (residual from a 1 s quadratic; 10-50 cm/s samples only) | <= 0.75 mm | segment D, every runtime |
+| Jitter `J` (RMS from a 1 s moving mean; last 10 s of S, first 2 s and >2 cm/s dropped) | <= 0.5 mm | segment S, every runtime except Android XR (recorded only) |
+| Jitter `J_D` (residual from a 1 s quadratic; 10-50 cm/s samples only) | <= 0.75 mm | segment D, every runtime except Android XR (recorded only) |
 | Median lag `L` | <= 20 ms | medium and fast sweeps |
 | Median lag `L` | <= 160 ms | slow sweeps, regression check only |
 

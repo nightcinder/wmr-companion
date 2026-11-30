@@ -4,6 +4,35 @@ Real `wmr-pose-capture` v1 traces, converted from  `PoseRecording`
 files by `tool/pose_capture_prepare.dart`. Unlike `../synthetic/`, these are
 hardware data and may be used for tuning.
 
+## Android XR / XREAL Android XR Puck, 2026-11-29 — five scored classes, no occlusion
+
+Source: `wmr-ext-20261129 (1).zip` (sha256 `dbc04f5a8274e6fbc9d8522f8139b596c124daa53cda764e7fbea766f99ca3ed`)
+from the external tester, Android XR on an XREAL Android XR Puck (Android 14 /
+API 34), app 0.3.27 (versionCode 2035) at commit `8ff1265`, mode `6dof_only`,
+no bridge attached so `firmware_sha` is null. The tester skipped occlusion, which
+section 8 does not score. `androidXr-20261129/` holds five runs, one per scored
+class, hands alternating, 26 joints, prepared with `pose_capture_prepare.dart`
+(exit 0; `coverage.md` is not kept):
+
+| File | Segment | Samples | Span |
+|---|---|---:|---:|
+| `androidXr-20261129/left/still/run1.json` | still | 2160 | 15.0 s |
+| `androidXr-20261129/right/heldDrift/run1.json` | held, drifting | 2160 | 15.0 s |
+| `androidXr-20261129/left/slowPan/run1.json` | slow pan | 2592 | 18.0 s |
+| `androidXr-20261129/right/mediumPan/run1.json` | medium pan | 2160 | 15.0 s |
+| `androidXr-20261129/left/fastFlick/run1.json` | fast flick | 2241 | 20.0 s |
+
+The fast-flick file keeps the 2241 hand-anchor samples; the other 636 of the
+2877 recorded samples (22.1%) fell back to `headRelative` when hand tracking lost
+the hand, so the runtime reports 112.2 Hz anchor rate there, not a frame-rate drop.
+The braced still hold and the in-band drifting run (median 25.2 cm/s) are the first
+scorable S and D takes on this runtime. The full 4,264-point grid has **no passing
+point**: `J` is 0.554 mm against 0.5 mm and `J_D` is 8.602 mm against 0.75 mm,
+and lag passes. The grid moves `J` by 0.004 mm and `J_D` by 0.24 mm, so the
+filter is not limiting. Under Option C (ONY-1889 child 2) `J` is recorded as the
+runtime's tracking floor; `J_D` is recorded as a floor that may include hand wander.
+See `docs/runs/sheets/pose-filter.md`.
+
 ## Android XR / Google Aura, 2026-11-05 — complete 6-run corpus, invalid protocol
 
 Source: `wmr-ext-20261105.zip` from the external tester, Android XR on a Google
