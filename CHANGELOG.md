@@ -5,6 +5,7 @@ keeps its own changelog. This file records the release as a whole.
 
 ## Unreleased
 
+- Connect screen: while a Wi-Fi bridge is connected, the LAN scan and host/port/token entry collapse into a one-line summary with a "Connection options" button, so "Run guided bench" sits near the top (ONY-1885). UI visibility only; discovery and transport logic unchanged.
 - Wired the `wmr_core` raw IMU recorder (`ImuLogRecorder`, `ImuLogFileSink`,
   and `ImuLogStore`) into the companion app's Connect screen so testers can
   start and stop `.wmrimu` recordings during a session without affecting the

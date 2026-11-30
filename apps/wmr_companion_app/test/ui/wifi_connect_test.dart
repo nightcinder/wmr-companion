@@ -341,6 +341,8 @@ void main() {
     // Bluetooth is off on the next attempt, so the field is empty and the
     // saved token has to authenticate the same host.
     seen = null;
+    await tester.tap(find.byKey(const Key('wifi-panel-expand')));
+    await tester.pump();
     await tester.enterText(find.byKey(const Key('wifi-token')), '');
     await tester.ensureVisible(find.text('Connect over Wi-Fi'));
     await tester.pump();
@@ -392,5 +394,43 @@ void main() {
       ),
       contains('/etc/wmr-bridge/token'),
     );
+  });
+
+  testWidgets('connected: LAN scan collapses, guided bench stays; expandable', (
+    tester,
+  ) async {
+    final wifi = FakeTransport(
+      devices: const [FakeDevice(id: 'pi.local:8765', mtu: 4096)],
+    );
+    await open(tester, wifi);
+    expect(find.byKey(const Key('wifi-discover')), findsOneWidget);
+    expect(find.byKey(const Key('wifi-connected-summary')), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('wifi-host')), 'pi.local');
+    await tester.enterText(find.byKey(const Key('wifi-port')), '8765');
+    await tester.ensureVisible(find.text('Connect over Wi-Fi'));
+    await tester.pump();
+    await tester.tap(find.text('Connect over Wi-Fi'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    expect(find.text('State: connected, streaming'), findsOneWidget);
+    expect(find.byKey(const Key('wifi-discover')), findsNothing);
+    expect(find.byKey(const Key('wifi-host')), findsNothing);
+    expect(find.byKey(const Key('wifi-connected-summary')), findsOneWidget);
+    // Reachable without scrolling.
+    expect(
+      find.byKey(const Key('open-guided-bench')).hitTestable(),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('wifi-panel-expand')));
+    await tester.pump();
+    expect(find.byKey(const Key('wifi-discover')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
   });
 }
