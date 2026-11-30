@@ -578,6 +578,22 @@ List<ReportRow> _evaluateGuidedSpeedChecks({
         )
         .toList();
 
+    if (matching.isEmpty && spec.motion == PoseMotion.occlusion) {
+      // Occlusion is diagnostic (filter-spec §8): not recording it is not
+      // incomplete, matching pose_capture_prepare.
+      rows.add(
+        ReportRow(
+          item: spec.item,
+          section: section,
+          threshold: spec.threshold,
+          measured: '—',
+          status: ReportRowStatus.pass,
+          verdict: 'diagnostic, not recorded',
+        ),
+      );
+      continue;
+    }
+
     if (matching.isEmpty) {
       final missingReason = shortRun != null
           ? 'missing: ${shortRun.description}'

@@ -96,6 +96,7 @@ File _writeBundle(
 
 Map<String, List<int>> _fullBundleEntries({
   bool includeGate7 = true,
+  bool includeOcclusion = true,
   bool withProvenance = true,
   Duration stillSpan = const Duration(seconds: 15),
   Vector3 Function(double t) stillPos = _stillPos,
@@ -136,13 +137,14 @@ Map<String, List<int>> _fullBundleEntries({
       positionAt: _fastFlickPos,
       withProvenance: withProvenance,
     ),
-    'pose_capture_androidXr_right_occlusion.json': _syntheticRecording(
-      hand: TrackedHand.right,
-      segment: 'occlusion',
-      span: const Duration(seconds: 15),
-      positionAt: _slowPanPos,
-      withProvenance: withProvenance,
-    ),
+    if (includeOcclusion)
+      'pose_capture_androidXr_right_occlusion.json': _syntheticRecording(
+        hand: TrackedHand.right,
+        segment: 'occlusion',
+        span: const Duration(seconds: 15),
+        positionAt: _slowPanPos,
+        withProvenance: withProvenance,
+      ),
   };
 
   final entries = <String, List<int>>{
@@ -187,13 +189,14 @@ Map<String, List<int>> _fullBundleEntries({
               'segment': 'fast_flick',
               'run': 1,
             },
-            {
-              'file': 'pose_capture_androidXr_right_occlusion.json',
-              'runtime': 'androidXr',
-              'hand': 'right',
-              'segment': 'occlusion',
-              'run': 1,
-            },
+            if (includeOcclusion)
+              {
+                'file': 'pose_capture_androidXr_right_occlusion.json',
+                'runtime': 'androidXr',
+                'hand': 'right',
+                'segment': 'occlusion',
+                'run': 1,
+              },
           ],
         }),
       ),
@@ -305,6 +308,20 @@ void main() {
     expect(md, contains('ONY-1338 control: trigger (analog)'));
     expect(md, contains('HID-role restore check (R1)'));
     expect(md, contains('OS key-leak check'));
+  });
+
+  test('no occlusion run is diagnostic, not missing, and exits 0', () {
+    final bundle = _writeBundle(
+      temp,
+      'no_occlusion.zip',
+      entries: _fullBundleEntries(includeOcclusion: false),
+    );
+    final report = evaluateTestBundle(bundle);
+
+    expect(report.exitCode, 0);
+    final row = report.rows.firstWhere((r) => r.item.contains('occlusion'));
+    expect(row.status, ReportRowStatus.pass);
+    expect(row.verdict, 'diagnostic, not recorded');
   });
 
   test('one speed cell over its threshold exits 1', () {
