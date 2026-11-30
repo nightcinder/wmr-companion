@@ -54,7 +54,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
   - `cd example && flutter build ios --config-only --no-codesign`
 
 ## Done gate (before opening a PR)
-- Run `dart format` check, `flutter analyze` (app) and the test suite of every package you touched; CI runs all of them plus `gitleaks` and `semgrep`. Docs-only changes skip the Flutter build jobs.
+- Run `dart format` check, `flutter analyze` (app) and the test suite of every package you touched; CI runs all of them plus `betterleaks` and `semgrep`. Docs-only changes skip the Flutter build jobs.
 - Say which commands you ran and which you did not. Heavy jobs (full Gradle APK, iOS, Unity export) are CI or owner-run.
 - PRs get an automated review (Arthur / Paperclip bot). It blocks unless rated 5/5; answer every finding that asks for a change with a fix commit.
 
