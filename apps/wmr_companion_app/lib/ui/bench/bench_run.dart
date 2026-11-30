@@ -234,6 +234,22 @@ enum BenchMode {
     ],
   };
 
+  /// [steps] without the Luma Ultra only gates when [lumaGates] is false.
+  List<BenchStep> stepsFor({required bool lumaGates}) => lumaGates
+      ? steps
+      : [
+          for (final step in steps)
+            if (!BenchMode.lumaOnlySteps.contains(step)) step,
+        ];
+
+  /// The LED photo and Carina gates exist for Luma Ultra only.
+  static const Set<BenchStep> lumaOnlySteps = {
+    BenchStep.photo,
+    BenchStep.carinaLeds,
+    BenchStep.carinaCheckerboard,
+    BenchStep.carinaPose,
+  };
+
   /// Steps that need the bridge. In [sixDofOnly] they are recorded as skipped
   /// instead of being removed, so the manifest says why they did not run.
   static const List<BenchStep> bridgeOnlySteps = [

@@ -362,7 +362,11 @@ void main() {
     expect(container.read(benchControllerProvider).step, BenchStep.export);
     final published = container.read(benchBundleProvider)!;
     expect(published.mode, '6dof_only');
-    for (final step in BenchMode.bridgeOnlySteps) {
+    // The fake source is not VITURE, so the Luma-only photo step is absent.
+    expect(published.steps.any((s) => s.id == 'photo'), isFalse);
+    for (final step in BenchMode.bridgeOnlySteps.where(
+      (s) => !BenchMode.lumaOnlySteps.contains(s),
+    )) {
       final recorded = published.steps.firstWhere((s) => s.id == step.id);
       expect(recorded.status, 'skipped');
     }

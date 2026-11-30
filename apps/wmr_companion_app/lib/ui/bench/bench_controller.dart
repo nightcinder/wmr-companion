@@ -45,9 +45,14 @@ class BenchRunState {
     this.missing = const [],
     this.bundleError,
     this.poseSegment = 0,
+    this.lumaGates = true,
   });
 
   final BenchMode mode;
+
+  /// False on a non-Luma Ultra runtime, which drops the LED photo and the
+  /// Carina gates (Luma Ultra only).
+  final bool lumaGates;
   final BenchStep step;
   final Map<BenchStep, BenchStepResult> results;
 
@@ -65,7 +70,7 @@ class BenchRunState {
 
   BenchStepResult get current => resultFor(step);
 
-  List<BenchStep> get steps => mode.steps;
+  List<BenchStep> get steps => mode.stepsFor(lumaGates: lumaGates);
 
   int get index => steps.indexOf(step);
 
@@ -100,8 +105,10 @@ class BenchRunState {
     String? bundleError,
     bool clearBundleError = false,
     int? poseSegment,
+    bool? lumaGates,
   }) {
     return BenchRunState(
+      lumaGates: lumaGates ?? this.lumaGates,
       mode: mode ?? this.mode,
       step: step ?? this.step,
       results: results ?? this.results,
@@ -120,6 +127,23 @@ final benchControllerProvider =
     NotifierProvider.autoDispose<BenchController, BenchRunState>(
       BenchController.new,
     );
+
+/// Whether the Luma Ultra only gates (LED photo, Carina steps) apply. They are
+/// dropped when the runtime resolved to a vendor other than VITURE, such as
+/// Android XR on Aura.
+final benchLumaGatesProvider = Provider<bool>((ref) {
+  final selection = ref.watch(debugTrackingSourceProvider);
+  switch (selection.choice) {
+    case DebugTrackingSource.androidXr:
+    case DebugTrackingSource.xreal:
+      return false;
+    case DebugTrackingSource.viture:
+      return true;
+    default:
+      final source = selection.attachment.value?.source;
+      return source == null || source.vendor.name == 'viture';
+  }
+});
 
 /// The mode the wizard opens in.
 ///
@@ -160,7 +184,14 @@ class BenchController extends Notifier<BenchRunState> {
   Future<void> get poseProgressWritten => _poseProgressWrite;
 
   @override
-  BenchRunState build() => const BenchRunState();
+  BenchRunState build() {
+    ref.listen<bool>(benchLumaGatesProvider, (_, gates) {
+      if (!state.started && state.lumaGates != gates) {
+        state = state.copyWith(lumaGates: gates);
+      }
+    });
+    return BenchRunState(lumaGates: ref.read(benchLumaGatesProvider));
+  }
 
   /// Switches the wizard to [mode] before it has meaningful results.
   ///
@@ -180,7 +211,13 @@ class BenchController extends Notifier<BenchRunState> {
         );
       }
     }
-    state = BenchRunState(mode: mode, step: mode.steps.first, results: results);
+    final lumaGates = ref.read(benchLumaGatesProvider);
+    state = BenchRunState(
+      mode: mode,
+      lumaGates: lumaGates,
+      step: mode.stepsFor(lumaGates: lumaGates).first,
+      results: results,
+    );
     _poseEntries.clear();
     _poseCancel = null;
     _poseSkipRest = false;
