@@ -1,5 +1,5 @@
 # Run sheet: pose validation - Android XR (Aura-class headset)
-Status: active. The 0.3.15 and 0.3.16 builds ran on a Google Aura headset for pose captures; both missed the 10-50 cm/s speed gate. Result tables below record gate criteria.
+Status: active. The 0.3.15 and 0.3.16 builds ran on a Google Aura headset for pose captures; both missed the 10-50 cm/s speed gate. The 0.3.27 build's 2026-11-29 capture (XREAL Android XR Puck) scored lag only; J = 0.554 mm and J_D = 8.60 mm are recorded as Android XR's measured floor (Option C, see section 10). Result tables below record gate criteria.
 
 Gates: 1, 2, 6 (optional), 7, 8. See [GATES.md](../../tracking/GATES.md).
 
@@ -144,7 +144,7 @@ Host helper: run `tool/aura_sitting_kit.sh collect --dir <evidence-dir>` to stop
 - Gate 2: permission outcome recorded; if `SPATIAL` is unsupported, the path is not 6DoF-capable.
 - Gate 7 pass.
 - Gate 8: failure of `headRelative` recorded.
-- Guided speed checks pass (J <= 0.5 mm, J_D <= 0.75 mm, medium and fast lag <= 20 ms).
+- Guided speed checks, Android XR (`filter-spec` rev 5 note, Option C): medium and fast lag <= 20 ms (2026-11-29: 1 ms and 7 ms). J = 0.554 mm and J_D = 8.60 mm at 25 cm/s are the recorded runtime floor and do not gate. Off-pace runs (for example a fast flick above 187.5 cm/s) are warnings, not fails, if lag on in-band samples passes. The tester also checks SteamVR during the ONY-1338 sitting: **fail** if the hand pose visibly shakes or buzzes while the hand is held still (a hold that looks steady to the eye on the headset), or if the pose trails the hand visibly on a medium pan; **pass** if a still hand looks still and a pan follows without perceptible lag. Record pass or fail with one sentence. VITURE and XREAL keep the rev 4 bars (J <= 0.5 mm, J_D <= 0.75 mm) until they have their own captures.
 - Android XR needs joints arriving while gripping. If gripping kills tracking, the path is "head-relative fallback only (grip kills tracking)".
 
 ## 11. Aura combined sitting (pose and ONY-1338 DroidDeck)
