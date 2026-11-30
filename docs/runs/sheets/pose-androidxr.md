@@ -110,8 +110,8 @@ Pass: the test is run and the failure of `headRelative` as positional tracking i
 ## 8. Guided speed checks (filter-spec rev 4 section 8)
 Run the 6-run pose capture from the guided bench on the headset. The bench guides each segment:
 
-1. LEFT still (0 cm/s): brace your forearm on a table. Keep your hand relaxed for 15 s. Scores static jitter J <= 0.5 mm.
-2. RIGHT held, drifting (10-50 cm/s): hold your hand as if aiming. Move smoothly at 10-50 cm/s for 15 s. Do not move slower than 10 cm/s. Scores drift jitter J_D <= 0.75 mm.
+1. LEFT still (0 cm/s): brace your forearm on a table. Keep your hand relaxed for 15 s. Records static jitter J (recorded, does not gate for Android XR: Option C).
+2. RIGHT held, drifting (10-50 cm/s): hold your hand as if aiming. Move smoothly at 10-50 cm/s for 15 s. Do not move slower than 10 cm/s. Records drift jitter J_D (recorded, does not gate for Android XR: Option C).
 3. LEFT slow pan (10 cm/s): move 30 cm sideways in 3 s (10 cm/s) back and forth for 18 s. Scores lag L <= 160 ms.
 4. RIGHT medium pan (50 cm/s): move 50 cm sideways in 1 s (50 cm/s) back and forth for 15 s. Scores lag L <= 20 ms.
 5. LEFT fast flick (150 cm/s): flick 45 cm in 0.3 s (150 cm/s), pause, and return for 20 s. Scores lag L <= 20 ms.
@@ -121,8 +121,8 @@ Make sure that segment D stays within the 10-50 cm/s speed band. The tuner drops
 
 | Segment | Speed | Bar | Result |
 |---|---|---|---|
-| LEFT still | 0 cm/s | J <= 0.5 mm | |
-| RIGHT held, drifting | 10-50 cm/s | J_D <= 0.75 mm | |
+| LEFT still | 0 cm/s | J recorded, does not gate (Option C) | |
+| RIGHT held, drifting | 10-50 cm/s | J_D recorded, does not gate (Option C) | |
 | LEFT slow pan | 10 cm/s | L <= 160 ms | |
 | RIGHT medium pan | 50 cm/s | L <= 20 ms | |
 | LEFT fast flick | 150 cm/s | L <= 20 ms | |

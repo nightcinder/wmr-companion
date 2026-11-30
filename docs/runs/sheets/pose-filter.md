@@ -1,7 +1,7 @@
 # Pose filter tuning against recorded captures 
 Status: **No constants chosen; the published defaults stay. Android XR is recorded as filter-non-limiting (Option C, `filter-spec` rev 5 note): its 1.0 pose gate is lag only, plus a SteamVR visible-jitter check. VITURE and XREAL still need their own captures.**
 
-Normative source:  `filter-spec` rev 4, including its note on the 6-run default. Where this sheet and that document disagree, the document wins. Revision 1's grid, speeds and acceptance text are superseded.
+Normative source:  `filter-spec` rev 4, including its note on the 6-run default, as amended by the rev 5 note (Option C) for Android XR. Where this sheet and that document disagree, the document wins. Revision 1's grid, speeds and acceptance text are superseded.
 
 Two complete 6-run Android XR corpora and the 2026-11-29 five-run corpus have been replayed. No full 4,264-point grid has a passing point, so the published defaults stay. Lag passes with margin. The 2026-11-29 capture is the first with a braced S and an in-band D; it misses `J` by 0.054 mm and `J_D` by about 11x, and the grid cannot move either.
 ## What landed
@@ -66,12 +66,12 @@ Option C reading (user decision on ONY-1889 child 2): the tester held the still 
 2026-11-05 note: `after` repeats the published defaults (`minCutoff = 1 Hz`, `beta = 0.02`, `dCutoff = 1 Hz`). The still run moves 15 x 8 x 16 mm peak to peak over 15 s and still wanders about 1.0 mm RMS in the last 10 s; the filter changes `J` by at most 0.005 mm across the grid, so the filter is not limiting. D has a median speed of 1.16 cm/s: 42 samples touch the 10-50 cm/s band in the first second, and none survive the one-second warm-up gate.
 
 ## Acceptance
-Per runtime, from `filter-spec` rev 4 sections 1 and 8:
+Per runtime, from `filter-spec` rev 4 sections 1 and 8. For Android XR the `J` and `J_D` rows are recorded, not gated (rev 5 note, Option C); lag and the SteamVR visible-jitter check gate:
 
 | Metric | Bar | Applies to |
 |---|---|---|
-| Jitter `J` (RMS from a 1 s moving mean; last 10 s of S, first 2 s and >2 cm/s dropped) | <= 0.5 mm | segment S, every runtime |
-| Jitter `J_D` (residual from a 1 s quadratic; 10-50 cm/s samples only) | <= 0.75 mm | segment D, every runtime |
+| Jitter `J` (RMS from a 1 s moving mean; last 10 s of S, first 2 s and >2 cm/s dropped) | <= 0.5 mm | segment S, every runtime except Android XR (recorded only) |
+| Jitter `J_D` (residual from a 1 s quadratic; 10-50 cm/s samples only) | <= 0.75 mm | segment D, every runtime except Android XR (recorded only) |
 | Median lag `L` | <= 20 ms | medium and fast sweeps |
 | Median lag `L` | <= 160 ms | slow sweeps, regression check only |
 
