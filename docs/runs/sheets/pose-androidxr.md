@@ -8,12 +8,12 @@ Gates: 1, 2, 6 (optional), 7, 8. See [GATES.md](../../tracking/GATES.md).
 |---|---|
 | Headset | Android XR device with an outward passthrough camera: Samsung Galaxy XR, Aura or similar, or a dev kit. Record model and Android version. |
 | Bridge | One board on `main`, flashed, powered, both controllers paired and awake. Record firmware SHA and boot banner. |
-| App | Signed v0.3.27-rc.4 unified APK (`com.onyxlens.wmr_companion`, `versionCode` 2035, `versionName` 0.3.27). It carries Android XR, VITURE, and XREAL tracking; no manual build flags are needed. Record the commit. |
+| App | Signed v0.3.27-rc.5 unified APK (`com.onyxlens.wmr_companion`, `versionCode` 2035, `versionName` 0.3.27). It carries Android XR, VITURE, and XREAL tracking; no manual build flags are needed. Record the commit. |
 | Permissions | `CAMERA`, `SCENE_UNDERSTANDING_COARSE`, `HAND_TRACKING`, `HEAD_TRACKING` declared. `SCENE_UNDERSTANDING_FINE` ("Precise movement and area data") must not be requested; its appearance is a regression. |
 | Tooling | `adb`, a terminal, logcat capture. |
 | Controllers | Both charged, connected and awake for the sitting. |
 
-Download: `https://github.com/nightcinder/wmr-companion/releases/download/v0.3.27-rc.4/wmr-companion-0.3.27-rc.4-unified-arm64-v8a.apk` (SHA-256 `6d7f3a73fd6ab9e632f0ac0ed2218fa96be84729af627408829e0fae6724787c`). Install: `adb install -r wmr-companion-0.3.27-rc.4-unified-arm64-v8a.apk`. The debug overlay shows "Attached androidXr tracking" when running on an Android XR device.
+Download: `https://github.com/nightcinder/wmr-companion/releases/download/v0.3.27-rc.5/wmr-companion-0.3.27-rc.5-unified-arm64-v8a.apk` (SHA-256 `1f310df27a6babef0a49f46ad4c648155922e37a4b7c828ee118d1c0164f0dd9`). Install: `adb install -r wmr-companion-0.3.27-rc.5-unified-arm64-v8a.apk`. The debug overlay shows "Attached androidXr tracking" when running on an Android XR device.
 
 ## 2. Setup, once per sitting
 1. Put the bridge in place, controllers on taped marks ~0.5 m away. Photo the setup.
@@ -162,7 +162,7 @@ Run this sitting in order on an XREAL Aura headset with a Raspberry Pi 3B+ bridg
 
 ### 11.2 Aura adb installs and DroidDeck check
 
-1. Install the companion APK on Aura from a computer over `adb`: `adb install -r wmr-companion-0.3.27-rc.4-unified-arm64-v8a.apk`.
+1. Install the companion APK on Aura from a computer over `adb`: `adb install -r wmr-companion-0.3.27-rc.5-unified-arm64-v8a.apk`.
 2. Make sure that the installed DroidDeck build on Aura is at or after `nightcinder/DroidDeck` `android-xr` commit `eb03e88`. Run `adb shell pm path <droiddeck-package>` and `adb shell dumpsys package <droiddeck-package> | grep -E "versionName|lastUpdateTime"`. If it predates `eb03e88`, rebuild and install from commit `dcbc017d`.
 3. Start logcat on the computer before starting the tests: `adb logcat -v threadtime > aura-sitting-<YYYYMMDD>.log`.
 4. Host helper (instead of step 3): run `tool/aura_sitting_kit.sh preflight` (pass `--droiddeck-package <droiddeck-package>` if needed) to verify the connected device, pinned companion `versionName`/`versionCode`, and DroidDeck package lines, and `tool/aura_sitting_kit.sh start --dir <evidence-dir>` to start logcat.
@@ -181,10 +181,10 @@ Run this sitting in order on an XREAL Aura headset with a Raspberry Pi 3B+ bridg
 3. Open the **Gamepad** screen in `wmr-companion`, expand **DroidDeck 6DoF streaming**, and press **Start streaming**.
 4. Record which transport connects. The app tries the abstract Unix domain socket (`droiddeck-ext-xr`) first. If that connect fails (for example, because SELinux blocks it), read the decimal uint32 token (`parseDroidDeckToken`, radix 10) from `droiddeck-ext-xr.token` in DroidDeck's private files directory (for example, `adb shell run-as <droiddeck-package> cat files/droiddeck-ext-xr.token` on a debuggable build, or `adb shell su -c "cat /data/data/<droiddeck-package>/files/droiddeck-ext-xr.token"` on a rooted device), enter it in **Pairing token (optional)**, and press **Start streaming** again to use loopback UDP on `127.0.0.1:29842`.
 5. Run M6-H1 through M6-H4 from [TEST_PLAN_PI_WMR.md](../../TEST_PLAN_PI_WMR.md) (§M6):
-   - M6-H1: Stream both controllers from the Pi bridge to DroidDeck for 5 minutes and log packets on DroidDeck (`sampleTimeNs` non-zero, strictly monotonic per hand, trails receive time by under 100 ms median). Strict per-hand `sampleTimeNs` monotonicity requires a build containing ONY-1854 (the pinned `v0.3.27-rc.4` contains ONY-1854; rc.2 and earlier predate it and are expected to fail). On builds containing ONY-1854 before `SensorTimeline` is implemented, record the result as "receive-time stamp, not a device sample time" (per [TEST_PLAN_PI_WMR.md](../../TEST_PLAN_PI_WMR.md) §M6).
+   - M6-H1: Stream both controllers from the Pi bridge to DroidDeck for 5 minutes and log packets on DroidDeck (`sampleTimeNs` non-zero, strictly monotonic per hand, trails receive time by under 100 ms median). Strict per-hand `sampleTimeNs` monotonicity requires a build containing ONY-1854 (the pinned `v0.3.27-rc.5` contains ONY-1854; rc.2 and earlier predate it and are expected to fail). On builds containing ONY-1854 before `SensorTimeline` is implemented, record the result as "receive-time stamp, not a device sample time" (per [TEST_PLAN_PI_WMR.md](../../TEST_PLAN_PI_WMR.md) §M6).
    - M6-H2: Stop and restart the DroidDeck receiver during the run; output must resume within 2 s without restarting `wmr-companion`.
    - M6-H3: Test buttons, trigger, stick, and orientation in DroidDeck on the correct hand.
-   - M6-H4: Turn Aura Wi-Fi off and back on during the run; DroidDeck input must continue across both switches with monotonic `sampleTimeNs` (requires a build containing ONY-1854; the pinned `v0.3.27-rc.4` contains it, while rc.2 and earlier predate it and are expected to fail).
+   - M6-H4: Turn Aura Wi-Fi off and back on during the run; DroidDeck input must continue across both switches with monotonic `sampleTimeNs` (requires a build containing ONY-1854; the pinned `v0.3.27-rc.5` contains it, while rc.2 and earlier predate it and are expected to fail).
 
 ### 11.5 ONY-1338 controls, HID-role restore, and OS key-leak check
 
