@@ -236,8 +236,11 @@ class CorpusCoverage {
   /// Runs that exist but cover less than the section 8 minimum duration.
   final List<ShortRun> shortRuns;
 
-  Iterable<CoverageCell> get incomplete =>
-      cells.where((cell) => !cell.complete);
+  /// Occlusion is a diagnostic: section 8 gives it no bar, so a missing
+  /// occlusion run never makes the corpus incomplete.
+  Iterable<CoverageCell> get incomplete => cells.where(
+    (cell) => !cell.complete && cell.motion != PoseMotion.occlusion,
+  );
 
   bool get isComplete => incomplete.isEmpty && shortRuns.isEmpty;
 
@@ -280,7 +283,11 @@ class CorpusCoverage {
           final cell = _cell(runtime, null, motion);
           final runs = cell?.runs ?? 0;
           final required = plan.requiredFor(motion);
-          final mark = runs >= required ? '' : ' **missing**';
+          final mark = runs >= required
+              ? ''
+              : motion == PoseMotion.occlusion
+              ? ' diagnostic, not recorded'
+              : ' **missing**';
           buffer.write(' $runs/$required$mark |');
         }
         buffer.writeln();
@@ -291,7 +298,11 @@ class CorpusCoverage {
         for (final motion in PoseCorpusPlan.motions) {
           final runs = this.runs(runtime, hand, motion);
           final required = plan.requiredFor(motion);
-          final mark = runs >= required ? '' : ' **missing**';
+          final mark = runs >= required
+              ? ''
+              : motion == PoseMotion.occlusion
+              ? ' diagnostic, not recorded'
+              : ' **missing**';
           buffer.write(' $runs/$required$mark |');
         }
         buffer.writeln();

@@ -10,7 +10,22 @@ import 'pose_capture_prepare.dart';
 import 'pose_filter_tuning.dart';
 
 /// Verdict status for a single row in the Aura sheet report.
-enum ReportRowStatus { pass, fail, missing, testerReported }
+enum ReportRowStatus { pass, warning, fail, missing, testerReported }
+
+/// The status of one scored cell.
+///
+/// The app's speed gate only warns when the speed is out of band. Match it:
+/// a metric that passes on in-band samples is a warning, and only a failed
+/// metric or a run with no in-band sample fails.
+ReportRowStatus scoredCellStatus({
+  required bool metricOk,
+  required bool speedPassed,
+  required int inBandSamples,
+}) {
+  if (metricOk && speedPassed) return ReportRowStatus.pass;
+  if (metricOk && inBandSamples > 0) return ReportRowStatus.warning;
+  return ReportRowStatus.fail;
+}
 
 /// One row of the `pose-androidxr.md` §10 / §11.6 verdict table.
 class ReportRow {
@@ -676,15 +691,29 @@ List<ReportRow> _evaluateGuidedSpeedChecks({
     if (!speedOk) {
       failureReasons.add('speed out of ${spec.speedCell!.bandLabel}');
     }
-    final passed = metricOk && speedOk;
+    final status = scoredCellStatus(
+      metricOk: metricOk,
+      speedPassed: speedOk,
+      inBandSamples: speedResult.inBandSamples,
+    );
+    final passed = status == ReportRowStatus.pass;
+    final warning = status == ReportRowStatus.warning;
+    final share = PoseSourceShare.fromRecording(
+      input.recording,
+      hand: spec.hand,
+    );
     rows.add(
       ReportRow(
         item: spec.item,
         section: section,
         threshold: spec.threshold,
-        measured: '$metricText, $speedText',
-        status: passed ? ReportRowStatus.pass : ReportRowStatus.fail,
-        verdict: passed ? 'pass' : 'fail (${failureReasons.join(', ')})',
+        measured: '$metricText, $speedText, ${share.label}',
+        status: status,
+        verdict: passed
+            ? 'pass'
+            : warning
+            ? 'warning (${failureReasons.join(', ')})'
+            : 'fail (${failureReasons.join(', ')})',
       ),
     );
   }

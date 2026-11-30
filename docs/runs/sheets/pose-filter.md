@@ -99,7 +99,7 @@ dart run tool/pose_filter_tune.dart \
   --markdown build/pose_corpus/viture-grid.md
 ```
 
-For a directory of `PoseRecording` JSON, pass `--captures path/to/recordings`; `--out` changes the default `build/pose_corpus`. A debug-screen recording has no provenance, so the tool warns and skips it. The tool writes `<runtime>/<hand>/<motion>/run<N>.json` plus `coverage.md`. It refuses an incomplete corpus with exit 1 and names every missing cell, for example `viture/mediumPan: 0 of 1 runs`, and writes nothing. A run shorter than 14 s also counts as missing. `--full` prints one row per runtime and hand.
+For a directory of `PoseRecording` JSON, pass `--captures path/to/recordings`; `--out` changes the default `build/pose_corpus`. A debug-screen recording has no provenance, so the tool warns and skips it. The tool writes `<runtime>/<hand>/<motion>/run<N>.json` plus `coverage.md`. A corpus with every scored class and no occlusion run is complete: it exits 0, writes the corpus, and the coverage table marks occlusion `diagnostic, not recorded`, since section 8 gives occlusion no bar. It refuses a corpus missing a scored class with exit 1 and names every missing cell, for example `viture/mediumPan: 0 of 1 runs`, and writes nothing. A run shorter than 14 s also counts as missing. `--full` prints one row per runtime and hand.
 
 Controller-only recordings do not close the gap: with no runtime anchor the fuser falls back to head-relative offset or orientation only, and those paths are never filtered. Attach Android XR, VITURE or XREAL while the bench records.
 

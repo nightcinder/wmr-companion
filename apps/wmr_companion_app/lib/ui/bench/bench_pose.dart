@@ -277,6 +277,7 @@ class PoseCaptureResult {
     required this.run,
     required this.anchorRateHz,
     required this.provenance,
+    this.sourceShare,
     this.diagnostics = const {},
     this.speedGate,
   });
@@ -290,6 +291,10 @@ class PoseCaptureResult {
   /// Measured rate of unique anchor samples in the file, or null for a single
   /// sample.
   final double? anchorRateHz;
+
+  /// Share of fused samples positioned by the hand anchor and by the
+  /// `headRelative` fallback, or null when no fused pose was recorded.
+  final PoseSourceShare? sourceShare;
 
   final Map<String, Object?> provenance;
 
@@ -516,6 +521,10 @@ class RealBenchPoseRecorder implements BenchPoseRecorder {
       run: run,
       anchorRateHz: rate,
       provenance: provenance,
+      sourceShare: PoseSourceShare.fromRecording(
+        recording,
+        hand: hand == 0 ? TrackedHand.left : TrackedHand.right,
+      ),
       diagnostics: diagnostics,
       speedGate: speedGate,
     );

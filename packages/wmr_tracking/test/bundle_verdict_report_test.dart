@@ -8,6 +8,7 @@ import 'package:vector_math/vector_math_64.dart';
 import 'package:wmr_tracking/wmr_tracking.dart';
 
 import '../tool/src/bundle_verdict_report.dart';
+import '../tool/src/pose_filter_tuning.dart';
 
 PoseRecording _syntheticRecording({
   required TrackedHand hand,
@@ -214,6 +215,58 @@ Map<String, List<int>> _fullBundleEntries({
 
 void main() {
   late Directory temp;
+
+  test('PoseSourceShare reports a 22% headRelative run', () {
+    ControllerPose pose(ControllerPoseSource source) => ControllerPose(
+      hand: TrackedHand.right,
+      hostTimeNs: 0,
+      orientation: Quaternion.identity(),
+      source: source,
+    );
+    final share = PoseSourceShare.of([
+      for (var i = 0; i < 100; i++)
+        pose(
+          i < 22
+              ? ControllerPoseSource.headRelative
+              : ControllerPoseSource.handAnchor,
+        ),
+    ]);
+
+    expect(share.headRelativeFraction, closeTo(0.22, 1e-9));
+    expect(share.label, contains('headRelative 22.0%'));
+  });
+
+  group('scoredCellStatus for the fast-flick cell', () {
+    const cell = SpeedGateCell.fastFlick;
+    SpeedGateResult gate({required int inBand}) => SpeedGateResult(
+      cell: cell,
+      status: SpeedGateStatus.warning,
+      sampleCount: 100,
+      gatedSamples: 100,
+      inBandSamples: inBand,
+      medianSpeedMps: 1.0,
+      peakSpeedMps: 2.227,
+      reason: 'peak out of band',
+    );
+
+    ReportRowStatus status(double lagMs, {int inBand = 12}) => scoredCellStatus(
+      metricOk: lagMs <= poseFilterLagLimitMs,
+      speedPassed: gate(inBand: inBand).passed,
+      inBandSamples: gate(inBand: inBand).inBandSamples,
+    );
+
+    test('peak 2.227 m/s with L 7 ms is a warning', () {
+      expect(status(7), ReportRowStatus.warning);
+    });
+
+    test('peak 2.227 m/s with L 25 ms fails', () {
+      expect(status(25), ReportRowStatus.fail);
+    });
+
+    test('no sample in band fails even when lag passes', () {
+      expect(status(7, inBand: 0), ReportRowStatus.fail);
+    });
+  });
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('wmr_bundle_verdict_test_');
