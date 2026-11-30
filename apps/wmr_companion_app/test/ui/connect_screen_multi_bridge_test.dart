@@ -106,6 +106,8 @@ void main() {
     );
     await tester.pump();
 
+    await tester.tap(find.byKey(const Key('wifi-panel-expand')));
+    await tester.pump();
     expect(find.byKey(const Key('wifi-lan-row-bridge-1')), findsOneWidget);
     expect(find.textContaining('also 192.168.1.43'), findsOneWidget);
     expect(find.text('State: connected, streaming'), findsOneWidget);

@@ -62,6 +62,10 @@ class ConnectUiState extends ChangeNotifier {
   bool bleFallback = true;
   bool rememberToken = false;
   String? wifiError;
+
+  /// Whether the Wi-Fi/LAN entry panel is shown while a bridge is connected.
+  /// Collapsed by default so the actions below stay near the top.
+  bool wifiPanelExpanded = false;
   bool exportBusy = false;
   String? exportMessage;
   String? exportError;
@@ -78,6 +82,11 @@ class ConnectUiState extends ChangeNotifier {
 
   void setRememberToken(bool value) {
     rememberToken = value;
+    notifyListeners();
+  }
+
+  void setWifiPanelExpanded(bool value) {
+    wifiPanelExpanded = value;
     notifyListeners();
   }
 
@@ -325,7 +334,28 @@ class RealPanel extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
         if (link == BridgeTransportKind.wifi) ...[
-          _WifiConnectPanel(controller: controller, busy: s.busy, ui: ui),
+          ListenableBuilder(
+            listenable: ui,
+            builder: (context, _) => s.connected && !ui.wifiPanelExpanded
+                ? Card(
+                    key: const Key('wifi-connected-summary'),
+                    child: ListTile(
+                      title: Text(
+                        'Connected: ${s.wifiDeviceId ?? s.deviceId ?? 'bridge'}',
+                      ),
+                      trailing: TextButton(
+                        key: const Key('wifi-panel-expand'),
+                        onPressed: () => ui.setWifiPanelExpanded(true),
+                        child: const Text('Connection options'),
+                      ),
+                    ),
+                  )
+                : _WifiConnectPanel(
+                    controller: controller,
+                    busy: s.busy,
+                    ui: ui,
+                  ),
+          ),
           const SizedBox(height: 12),
         ],
         Text(
