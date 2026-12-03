@@ -31,6 +31,13 @@ class _FailingBackend implements SecureTokenBackend {
 }
 
 void main() {
+  test('clear with bridge id and hosts removes the host-keyed token', () async {
+    final store = BridgeTokenStore(_MemoryBackend());
+    await store.save(bridgeId: 'pi-1', hosts: ['172.21.1.28'], token: 't');
+    await store.clear(bridgeId: 'pi-1', hosts: ['172.21.1.28']);
+    expect(await store.load(bridgeId: 'pi-1', host: '172.21.1.28'), isNull);
+  });
+
   test('round-trips a token by bridge id and by host', () async {
     final backend = _MemoryBackend();
     final store = BridgeTokenStore(backend);

@@ -259,7 +259,7 @@ class CompositeBleTransport implements BleTransport {
   /// Called with the `bridge_id` when a Wi-Fi dial was refused with
   /// `auth_failed` / close 4401, so the host drops the token it cached for
   /// that bridge. Exceptions are swallowed.
-  final void Function(String bridgeId)? onTokenInvalidated;
+  final void Function(String bridgeId, List<String> hosts)? onTokenInvalidated;
 
   /// Called once with the `bridge_id` when [authMaxAttempts] Wi-Fi dials in a
   /// row were refused and BLE FF13 supplied no newer token: the host should
@@ -1933,7 +1933,10 @@ class CompositeBleTransport implements BleTransport {
     final bridgeId = route.bridgeId ?? route.learnedEndpoint?.bridgeId;
     if (bridgeId != null && bridgeId.isNotEmpty) {
       try {
-        onTokenInvalidated?.call(bridgeId);
+        onTokenInvalidated?.call(
+          bridgeId,
+          route.learnedEndpoint?.hosts ?? const <String>[],
+        );
       } catch (_) {}
     }
     final endpoint = route.learnedEndpoint;

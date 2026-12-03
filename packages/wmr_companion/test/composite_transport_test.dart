@@ -1173,7 +1173,7 @@ void main() {
     late String bleToken;
 
     CompositeBleTransport authTransport({
-      void Function(String)? onInvalidated,
+      void Function(String, List<String>)? onInvalidated,
       void Function(String)? onMismatch,
       int maxAttempts = 3,
     }) {
@@ -1213,7 +1213,9 @@ void main() {
       bleToken = 'stale';
       tcp.acceptToken = 'good';
       final invalidated = <String>[];
-      final transport = authTransport(onInvalidated: invalidated.add);
+      final transport = authTransport(
+        onInvalidated: (id, _) => invalidated.add(id),
+      );
 
       await transport.connect(_bleDeviceId);
       await _waitFor(
