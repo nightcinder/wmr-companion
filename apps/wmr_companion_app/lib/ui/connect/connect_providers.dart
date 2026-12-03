@@ -54,6 +54,13 @@ final bleHandoffTransportFactoryProvider =
             // The shared BLE transport outlives the composite and is disposed
             // by [realTransportProvider].
             disposeBle: false,
+            // A refused (`auth_failed`) token must not be redialled from the
+            // cache; BLE FF13 re-teaches the right one through onTokenLearned.
+            onTokenInvalidated: (bridgeId, hosts) => unawaited(
+              ref
+                  .read(bridgeTokenStoreProvider)
+                  .clear(bridgeId: bridgeId, hosts: hosts),
+            ),
             onTokenLearned: (bridgeId, hosts, port, token) {
               unawaited(
                 ref

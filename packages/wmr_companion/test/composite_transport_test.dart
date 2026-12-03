@@ -102,6 +102,10 @@ class _FakeTcp extends WmrWsTransport {
   final List<String> tcpDisconnects = [];
   bool failConnect = false;
 
+  /// When set, a connect to a registered endpoint whose token differs from
+  /// [acceptToken] is refused like a daemon's `auth_failed` / close 4401.
+  String? acceptToken;
+
   /// When set, cancelling a notification subscription throws, like a stack
   /// that fails the release of a channel during a lane switch.
   bool failCancel = false;
@@ -130,6 +134,9 @@ class _FakeTcp extends WmrWsTransport {
     if (failConnect) throw StateError('tcp down');
     final endpoint = endpoints[deviceId];
     if (endpoint == null) throw StateError('unknown endpoint $deviceId');
+    if (acceptToken != null && endpoint.token != acceptToken) {
+      throw const WmrWsAuthException(WmrWsAuthFailure.rejected, 'auth_failed');
+    }
     hellos[deviceId] ??= _hello(endpoint.bridgeId ?? _bridgeId);
     _setState(deviceId, BleConnectionState.connected);
   }
@@ -633,6 +640,19 @@ class _SplitDialTcp extends _FakeTcp {
 /// A BLE fake whose [unsubscribe] logs the CCCD off but leaves the open
 /// subscriptions alone, like a transport that stops notifications without
 /// tearing down the stream a caller still holds.
+class _NotSupportedBle extends FakeTransport {
+  _NotSupportedBle({required super.devices});
+
+  @override
+  Stream<BleNotification> subscribe(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid,
+  ) => Stream<BleNotification>.error(
+    StateError('org.bluez.Error.NotSupported: StartNotify'),
+  );
+}
+
 class _CccdBle extends FakeTransport {
   _CccdBle({required super.devices});
 
@@ -1146,6 +1166,154 @@ void main() {
       await transport.connectionState(_bleDeviceId).first,
       BleConnectionState.connected,
     );
+  });
+
+  group('auth_failed back-off (ONY-1923)', () {
+    late int configReads;
+    late String bleToken;
+
+    CompositeBleTransport authTransport({
+      void Function(String, List<String>)? onInvalidated,
+      void Function(String)? onMismatch,
+      int maxAttempts = 3,
+    }) {
+      configReads = 0;
+      ble.dispose();
+      ble = newBle(ff16: _endpointDocument(authRequired: true));
+      ble.onRead = (deviceId, characteristicUuid) {
+        final normalized = characteristicUuid.toLowerCase();
+        if (normalized == wmrBridgeVersionCharUuid) {
+          return _endpointDocument(authRequired: true);
+        }
+        if (normalized == wmrBridgeConfigCharUuid) {
+          configReads++;
+          return _sessionToken(
+            bleToken == 'rotate'
+                ? (configReads == 1 ? 'stale' : 'good')
+                : bleToken,
+          );
+        }
+        throw StateError('unexpected read $characteristicUuid');
+      };
+      final transport = CompositeBleTransport(
+        tcp: tcp,
+        ble: ble,
+        upgradeInterval: const Duration(milliseconds: 10),
+        upgradeRetryDelay: Duration.zero,
+        authRetryBackoff: const Duration(hours: 1),
+        authMaxAttempts: maxAttempts,
+        onTokenInvalidated: onInvalidated,
+        onTokenMismatch: onMismatch,
+      );
+      addTearDown(transport.dispose);
+      return transport;
+    }
+
+    test('stale token: invalidates, backs off, no blind retry loop', () async {
+      bleToken = 'stale';
+      tcp.acceptToken = 'good';
+      final invalidated = <String>[];
+      final transport = authTransport(
+        onInvalidated: (id, _) => invalidated.add(id),
+      );
+
+      await transport.connect(_bleDeviceId);
+      await _waitFor(
+        () => invalidated.isNotEmpty,
+        reason: 'the refused token was not invalidated',
+      );
+      final dials = tcp.connectCalls.where((c) => c == _lanDeviceId).length;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(invalidated, [_bridgeId]);
+      // One dial; the hour-long back-off holds the 10 ms ticks off.
+      expect(tcp.connectCalls.where((c) => c == _lanDeviceId).length, dials);
+      expect(dials, 1);
+      expect(transport.activeLegFor(_bleDeviceId), CompositeLeg.ble);
+    });
+
+    test(
+      'FF13 supplies a fresh token: redial lands without a back-off',
+      () async {
+        bleToken = 'rotate';
+        tcp.acceptToken = 'good';
+        final transport = authTransport();
+
+        await transport.connect(_bleDeviceId);
+        // The refused dial re-reads FF13 (now 'good') and the next tick lands.
+        await _waitFor(
+          () => transport.activeLegFor(_bleDeviceId) == CompositeLeg.tcp,
+          reason: 'the refreshed token did not land',
+        );
+        expect(tcp.endpoints[_lanDeviceId]?.token, 'good');
+        expect(configReads, greaterThanOrEqualTo(2));
+      },
+    );
+
+    test('a token FF13 keeps refusing stops at the cap and prompts', () async {
+      bleToken = 'stale';
+      tcp.acceptToken = 'good';
+      final mismatches = <String>[];
+      final transport = authTransport(
+        onMismatch: mismatches.add,
+        maxAttempts: 2,
+      );
+      // Rotating tokens defeat the "same token" back-off, so the cap is what
+      // ends the loop.
+      var n = 0;
+      ble.onRead = (deviceId, characteristicUuid) {
+        final c = characteristicUuid.toLowerCase();
+        if (c == wmrBridgeVersionCharUuid) {
+          return _endpointDocument(authRequired: true);
+        }
+        return _sessionToken('stale${n++}');
+      };
+
+      await transport.connect(_bleDeviceId);
+      await _waitFor(
+        () => mismatches.isNotEmpty,
+        reason: 'no token-mismatch prompt',
+      );
+      final dials = tcp.connectCalls.where((c) => c == _lanDeviceId).length;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(mismatches, [_bridgeId]);
+      expect(dials, 2);
+      expect(tcp.connectCalls.where((c) => c == _lanDeviceId).length, dials);
+    });
+  });
+
+  test('NotSupported on StartNotify is reported, not raised', () async {
+    final unsupported = <String>[];
+    ble.dispose();
+    ble = _NotSupportedBle(
+      devices: const [
+        FakeDevice(
+          id: _bleDeviceId,
+          name: 'WMR Bridge',
+          services: fakeBridgeDeviceServices,
+        ),
+      ],
+    );
+    final transport = CompositeBleTransport(
+      tcp: tcp,
+      ble: ble,
+      upgradeInterval: Duration.zero,
+      onNotifyUnsupported: (id, ch) => unsupported.add(ch.toLowerCase()),
+    );
+    addTearDown(transport.dispose);
+    tcp.failConnect = true;
+    await transport.connect(_bleDeviceId);
+
+    final errors = <Object>[];
+    final sub = transport
+        .subscribe(_bleDeviceId, wmrBridgeServiceUuid, wmrBridgeBatchedCharUuid)
+        .listen((_) {}, onError: errors.add);
+    addTearDown(sub.cancel);
+    await _settle();
+
+    expect(errors, isEmpty);
+    expect(unsupported, [wmrBridgeBatchedCharUuid.toLowerCase()]);
   });
 
   test(
