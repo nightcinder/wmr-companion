@@ -52,7 +52,7 @@ Style Nick wants: short answers that lead with the result or the command; tables
 
 ## 3. Machines, sessions and environment gotchas
 
-- **Ixhel**: Nick's headless Windows box. From a cloud session it is reached through the linked device's Desktop Commander (PowerShell). It has adb (wireless, the Pixel; needs re-enabling after reboots) and `gh`. In that shell `adb` and `gh` are not on PATH: use `C:\Users\Nick\AppData\Local\Android\Sdk\platform-tools\adb.exe` and `C:\Program Files\GitHub CLI\gh.exe`, or refresh PATH from the registry per command (`$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`). Clones live in `C:\Users\Nick\source\repos\` (`wmr-companion` is the main one; `wmr-companion-ff12`, `wmr-apk*` look like leftovers, one folder was locked by a process).
+- **Ixhel**: Nick's headless Windows box. From a cloud session it is reached through the linked device's Desktop Commander (PowerShell). It has adb (wireless, the Pixel; needs re-enabling after reboots) and `gh`. In that shell `adb` and `gh` are not on PATH: use `C:\Users\<user>\AppData\Local\Android\Sdk\platform-tools\adb.exe` and `C:\Program Files\GitHub CLI\gh.exe`, or refresh PATH from the registry per command (`$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`). Clones live in `C:\Users\<user>\source\repos\` (`wmr-companion` is the main one; `wmr-companion-ff12`, `wmr-apk*` look like leftovers, one folder was locked by a process).
 - **Install the app on the phone**: the current release is the signed unified APK on the latest `v*` tag, `gh release download <tag> -R nightcinder/wmr-companion -p 'wmr-companion-*-unified-arm64-v8a.apk'`. Release APKs share the project key and update in place; a phone that still holds a pre-0.3.3 debug or locally signed build needs `adb uninstall com.onyxlens.wmr_companion` once first, otherwise Android only says "Something went wrong" (`docs/RELEASE_SIGNING.md`). For a CI debug build, `gh run download <CI run id> -R nightcinder/wmr-companion -n wmr-companion-debug-apks -D <dir>`, then `adb uninstall com.onyxlens.wmr_companion.debug` (each CI debug APK is signed differently, and uninstalling clears app data), then `adb install <dir>\app-base-debug.apk` (or `app-unified-debug.apk`). Check the CI run is green and note its commit.
 - **Anya**: Nick's desktop with the full ESP-IDF setup, the ESP32 on COM5, the controllers and the phone. The old way to direct firmware work there was WMR_Bridge issue #3 ("Director", closed 2026-10-22; reopen it if a session on Anya is needed). Firmware changes are now written in project threads without a build there, so **any firmware PR needs Nick to build and flash it**. On Anya's ESP-IDF terminal never replace PATH; append only.
 - **Cloud container** (where project threads run): GitHub through the `mcp__github__*` tools or `gh` CLI; no Android SDK, so no APK builds there (CI builds them). Flutter for local format/analyze/test: download `flutter_linux_3.47.7-stable.tar.xz` (the CI version) from storage.googleapis.com, then `git config --global --add safe.directory <sdk>/flutter`.
@@ -81,7 +81,7 @@ App (`apps/wmr_companion_app`; run these from that directory):
 - Build the unified debug APK: `tool/install_unity_export.sh unified path/to/unityLibrary.zip`, then `tool/build_flavor.sh unified --debug` (the export needs both vendor SDKs and owner-approved redistribution; see `apps/wmr_companion_app/android/unity/README.md`)
 - iOS config validation: `flutter build ios --config-only --no-codesign` (and in `example/`)
 
-Firmware (Anya, ESP-IDF PowerShell; ESP-IDF v6.1 at `C:\esp\v6.1\esp-idf`; BTstack tree `C:\Users\Nick\btstack-wmr`; `btstack-wmr\wmr_bridge` is a plain folder, not a git checkout):
+Firmware (Anya, ESP-IDF PowerShell; ESP-IDF v6.1 at `C:\esp\v6.1\esp-idf`; BTstack tree `C:\Users\<user>\btstack-wmr`; `btstack-wmr\wmr_bridge` is a plain folder, not a git checkout):
 
 ```powershell
 $h = "<firmware commit hash>"
@@ -90,9 +90,9 @@ if (Test-Path $clone) { Remove-Item $clone -Recurse -Force }
 git clone https://github.com/nightcinder/WMR_Bridge $clone
 git -C $clone checkout $h
 git -C $clone log --oneline -1
-robocopy $clone C:\Users\Nick\btstack-wmr\wmr_bridge /E /XD .git captures __pycache__ .github venv
-Copy-Item $clone\integration\main-CMakeLists.txt C:\Users\Nick\btstack-wmr\port\esp32\main\CMakeLists.txt -Force
-cd C:\Users\Nick\btstack-wmr\port\esp32
+robocopy $clone C:\Users\<user>\btstack-wmr\wmr_bridge /E /XD .git captures __pycache__ .github venv
+Copy-Item $clone\integration\main-CMakeLists.txt C:\Users\<user>\btstack-wmr\port\esp32\main\CMakeLists.txt -Force
+cd C:\Users\<user>\btstack-wmr\port\esp32
 $env:EXAMPLE = "wmr_bridge"        # without it the LE Counter example builds
 idf.py -B build-wmr-bridge build
 idf.py -B build-wmr-bridge -p COM5 -b 115200 flash monitor
@@ -312,8 +312,8 @@ Nick authorised the assistant to clean up on 2026-10-22; items below are what wa
 
 ### Leftovers on machines (check before removing)
 **Ixhel leftovers:**
-- `C:\Users\Nick\source\repos\wmr-companion-ff12`
-- `C:\Users\Nick\source\repos\wmr-apk*`
+- `C:\Users\<user>\source\repos\wmr-companion-ff12`
+- `C:\Users\<user>\source\repos\wmr-apk*`
 - `%TEMP%\wmr-key-test`
 - `%TEMP%\wmr-ff13`
 

@@ -18,7 +18,7 @@ The binary and its `LICENSE` / `NOTICE` are not in the repository. They live on
 the licensed self-hosted release runner at:
 
 ```
-/home/liesa/.local/share/viture-sdk/2.4.1/
+$HOME/.local/share/viture-sdk/2.4.1/
 ├── libglasses.so
 ├── LICENSE
 └── NOTICE

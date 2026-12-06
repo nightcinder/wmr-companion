@@ -103,15 +103,15 @@ void main() {
 
       final notifier = container.read(realDeviceProvider.notifier);
       await tester.runAsync(
-        () => notifier.connectWifi(host: '192.168.1.10', port: 8765),
+        () => notifier.connectWifi(host: '192.0.2.10', port: 8765),
       );
       await tester.pump();
 
       expect(created, hasLength(1));
-      const deviceId = '192.168.1.10:8765';
+      const deviceId = '192.0.2.10:8765';
       const timeline1 = <String, Object?>{
         'first_tcp_record_us': 1100,
-        'first_tcp_record_session': '192.168.1.10:8765',
+        'first_tcp_record_session': '192.0.2.10:8765',
         'first_tcp_record_wall_us': 1700000000001100,
         'episodes': <Object?>[],
       };
@@ -128,7 +128,7 @@ void main() {
       expect(calls.single.arguments, {
         'tag': 'WmrBenchReceipt',
         'message':
-            'session=192.168.1.10:8765 first_tcp_record_us=1100 '
+            'session=192.0.2.10:8765 first_tcp_record_us=1100 '
             'first_tcp_record_wall_us=1700000000001100',
       });
 
@@ -147,7 +147,7 @@ void main() {
       // Same-host reconnect swaps _wifiTransport: WmrCompanionApp rebinds to
       // the new transport and emits immediately when it stamps a receipt.
       await tester.runAsync(
-        () => notifier.connectWifi(host: '192.168.1.10', port: 8765),
+        () => notifier.connectWifi(host: '192.0.2.10', port: 8765),
       );
       await tester.pump();
       expect(created, hasLength(2));
@@ -155,7 +155,7 @@ void main() {
       await tester.runAsync(() async {
         created[1].emitReceipt(deviceId, const <String, Object?>{
           'first_tcp_record_us': 2200,
-          'first_tcp_record_session': '192.168.1.10:8765',
+          'first_tcp_record_session': '192.0.2.10:8765',
           'first_tcp_record_wall_us': 1700000000002200,
           'episodes': <Object?>[],
         });
@@ -167,7 +167,7 @@ void main() {
       expect(calls.last.arguments, {
         'tag': 'WmrBenchReceipt',
         'message':
-            'session=192.168.1.10:8765 first_tcp_record_us=2200 '
+            'session=192.0.2.10:8765 first_tcp_record_us=2200 '
             'first_tcp_record_wall_us=1700000000002200',
       });
     },
@@ -206,14 +206,14 @@ void main() {
       await tester.runAsync(
         () => container
             .read(realDeviceProvider.notifier)
-            .connectWifi(host: '192.168.1.10', port: 8765),
+            .connectWifi(host: '192.0.2.10', port: 8765),
       );
       await tester.pump();
 
       await tester.runAsync(() async {
-        created.single.emitReceipt('192.168.1.10:8765', const <String, Object?>{
+        created.single.emitReceipt('192.0.2.10:8765', const <String, Object?>{
           'first_tcp_record_us': 3300,
-          'first_tcp_record_session': '192.168.1.10:8765',
+          'first_tcp_record_session': '192.0.2.10:8765',
           'first_tcp_record_wall_us': 1700000000003300,
           'episodes': <Object?>[],
         });

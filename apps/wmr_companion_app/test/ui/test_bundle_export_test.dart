@@ -83,7 +83,7 @@ class _EndpointAdapter extends FakeBleAdapter {
             'bridge_id': bridgeId,
             'name': 'WMR Bridge',
             'version': '0.2.4',
-            'hosts': ['192.168.1.42'],
+            'hosts': ['192.0.2.42'],
             'port': 8765,
             'path': '/wmr',
             'authRequired': false,
@@ -442,7 +442,7 @@ void main() {
       TestWidgetsFlutterBinding.ensureInitialized();
       const bridgeId = 'pi-1';
       const bleDeviceId = 'ble-pi-1';
-      const lanDeviceId = '192.168.1.42:8765';
+      const lanDeviceId = '192.0.2.42:8765';
       final latencyDir = Directory('${dir.path}/latency')..createSync();
       final captureDir = Directory('${dir.path}/captures')..createSync();
 

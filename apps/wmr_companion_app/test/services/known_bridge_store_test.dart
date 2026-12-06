@@ -21,7 +21,7 @@ void main() {
     await store.save(
       const KnownBridge(
         bridgeId: 'bridge-1',
-        hosts: ['192.168.1.42', '192.168.1.43'],
+        hosts: ['192.0.2.42', '192.0.2.43'],
         port: 8765,
         bleFallback: false,
       ),
@@ -29,7 +29,7 @@ void main() {
 
     final loaded = await FileKnownBridgeStore(dir).load();
     expect(loaded?.bridgeId, 'bridge-1');
-    expect(loaded?.hosts, ['192.168.1.42', '192.168.1.43']);
+    expect(loaded?.hosts, ['192.0.2.42', '192.0.2.43']);
     expect(loaded?.port, 8765);
     expect(loaded?.bleFallback, isFalse);
 
