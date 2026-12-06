@@ -1320,9 +1320,9 @@ void main() {
   group('cold-path deduplication', () {
     test('first FF16 read reuses _setup read and second FF16 read hits adapter fresh', () async {
       const doc1 =
-          '{"type":"wmr_ble_endpoint","bridge_id":"b1","hosts":["10.0.0.1"],"port":8765}';
+          '{"type":"wmr_ble_endpoint","bridge_id":"b1","hosts":["203.0.113.1"],"port":8765}';
       const doc2 =
-          '{"type":"wmr_ble_endpoint","bridge_id":"b1","hosts":["10.0.0.2"],"port":8765}';
+          '{"type":"wmr_ble_endpoint","bridge_id":"b1","hosts":["203.0.113.2"],"port":8765}';
       adapter.readValues[wmrBridgeVersionCharUuid] = Uint8List.fromList(
         doc1.codeUnits,
       );

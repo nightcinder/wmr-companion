@@ -3086,7 +3086,7 @@ void main() {
 
   test('an upgrade dial cuts a refusing candidate short and lands on the '
       'answering one', () async {
-    const hostA = '192.168.1.50';
+    const hostA = '192.0.2.50';
     const hostB = '127.0.0.1';
     final idA = '$hostA:$wmrWsDefaultPort';
     final idB = '$hostB:$wmrWsDefaultPort';
@@ -3584,7 +3584,7 @@ void main() {
   });
 
   test('closes the probe socket for a second candidate when another one is adopted', () async {
-    const hostA = '192.168.1.50';
+    const hostA = '192.0.2.50';
     const hostB = '127.0.0.1';
     const idA = '$hostA:$wmrWsDefaultPort';
     const idB = '$hostB:$wmrWsDefaultPort';
@@ -4933,7 +4933,7 @@ void main() {
 
   test('Transition 6: multi-candidate upgrade and BLE-drop recovery dial the '
       'previously active TCP candidate first', () async {
-    const deadHost = '192.168.1.50';
+    const deadHost = '192.0.2.50';
     const liveHost = '127.0.0.1';
     final deadId = '$deadHost:$wmrWsDefaultPort';
     final liveId = '$liveHost:$wmrWsDefaultPort';
@@ -5006,7 +5006,7 @@ void main() {
 
   test('Transition 7: secondary candidate lands when primary stays down, and '
       'outage holds BLE continuity with zero leaked channels', () async {
-    const hostA = '192.168.1.50';
+    const hostA = '192.0.2.50';
     const hostB = '127.0.0.1';
     final idA = '$hostA:$wmrWsDefaultPort';
     final idB = '$hostB:$wmrWsDefaultPort';
@@ -5085,7 +5085,7 @@ void main() {
     'Transition 8: slow-but-healthy primary (160 ms) with 2 candidates lands '
     'in 1 pass inside 300 ms upgradeProbeBudget',
     () async {
-      const deadHost = '192.168.1.50';
+      const deadHost = '192.0.2.50';
       const slowHost = '127.0.0.1';
       final slowId = '$slowHost:$wmrWsDefaultPort';
       await tcp.dispose();
@@ -5134,7 +5134,7 @@ void main() {
     'Transition 9: activation failure mid-dial rolls back to BLE and preserves '
     'remembered primary-candidate order',
     () async {
-      const secondaryHost = '192.168.1.50';
+      const secondaryHost = '192.0.2.50';
       const primaryHost = '127.0.0.1';
       final secondaryId = '$secondaryHost:$wmrWsDefaultPort';
       final primaryId = '$primaryHost:$wmrWsDefaultPort';

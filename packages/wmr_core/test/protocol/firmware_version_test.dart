@@ -30,7 +30,7 @@ Uint8List _endpointDocument({
     'bridge_id': 'pi-1',
     'name': 'WMR Bridge',
     if (includeVersion) 'version': version,
-    'hosts': ['192.168.1.42'],
+    'hosts': ['192.0.2.42'],
     'port': 8765,
     'path': '/wmr',
     'authRequired': false,

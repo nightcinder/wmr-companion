@@ -295,7 +295,7 @@ void main() {
   test('a raw BLE drop after the handoff keeps the TCP session', () async {
     const bridgeId = 'pi-1';
     const bleDeviceId = 'ble-pi-1';
-    const lanDeviceId = '192.168.1.42:8765';
+    const lanDeviceId = '192.0.2.42:8765';
     // The same radio serves the raw status stream and the composite's BLE
     // leg. Its FF16 read names the LAN host, so the handoff goes to TCP.
     final adapter = _EndpointAdapter(bridgeId: bridgeId);
@@ -333,7 +333,7 @@ void main() {
       'restores the fallback leg', () async {
     const bridgeId = 'pi-1';
     const bleDeviceId = 'ble-pi-1';
-    const lanDeviceId = '192.168.1.42:8765';
+    const lanDeviceId = '192.0.2.42:8765';
     final adapter = _EndpointAdapter(bridgeId: bridgeId);
     final tcp = _ScriptedTcp(
       FakeTransport(devices: const [FakeDevice(id: lanDeviceId, mtu: 4096)]),
@@ -384,7 +384,7 @@ void main() {
   test('losing both legs ends the BLE-mode session', () async {
     const bridgeId = 'pi-1';
     const bleDeviceId = 'ble-pi-1';
-    const lanDeviceId = '192.168.1.42:8765';
+    const lanDeviceId = '192.0.2.42:8765';
     final adapter = _EndpointAdapter(bridgeId: bridgeId);
     final tcp = _ScriptedTcp(
       FakeTransport(devices: const [FakeDevice(id: lanDeviceId, mtu: 4096)]),
@@ -426,7 +426,7 @@ void main() {
 
   test('LAN discovery publishes the endpoints it finds', () async {
     final endpoint = WmrWsEndpoint(
-      host: '192.168.1.42',
+      host: '192.0.2.42',
       port: 8765,
       bridgeId: 'pi-1',
       name: 'LAN Bridge',
@@ -530,7 +530,7 @@ void main() {
     addTearDown(container.dispose);
 
     final link = container.read(compositeWifiTransportFactoryProvider)(
-      WmrWsEndpoint(host: '192.168.1.42', port: 8765, bridgeId: 'pi-1'),
+      WmrWsEndpoint(host: '192.0.2.42', port: 8765, bridgeId: 'pi-1'),
     );
     addTearDown(link.transport.dispose);
 
@@ -628,7 +628,7 @@ void main() {
         compositeFactory: (_) {
           compositeBuilds++;
           return WifiLink(
-            wifiWithDevice('192.168.1.42:8765'),
+            wifiWithDevice('192.0.2.42:8765'),
             activeLeg: () => leg,
           );
         },
@@ -637,7 +637,7 @@ void main() {
       await container
           .read(realDeviceProvider.notifier)
           .connectWifi(
-            host: '192.168.1.42',
+            host: '192.0.2.42',
             port: 8765,
             bridgeId: 'pi-1',
             bleFallback: true,
@@ -662,7 +662,7 @@ void main() {
     const bridgeId = 'pi-1';
     const bleDeviceId = 'ble-pi-1';
     final endpoint = WmrWsEndpoint(
-      host: '192.168.1.42',
+      host: '192.0.2.42',
       port: 8765,
       bridgeId: bridgeId,
     );
@@ -682,7 +682,7 @@ void main() {
               'bridge_id': bridgeId,
               'name': 'WMR Bridge',
               'version': '0.2.4',
-              'hosts': ['192.168.1.42'],
+              'hosts': ['192.0.2.42'],
               'port': 8765,
               'path': '/wmr',
               'authRequired': false,
@@ -736,14 +736,14 @@ void main() {
     const bridgeId = 'pi-1';
     const bleDeviceId = 'ble-pi-1';
     final endpoint = WmrWsEndpoint(
-      host: '192.168.1.42',
+      host: '192.0.2.42',
       port: 8765,
       bridgeId: bridgeId,
     );
     // The TCP leg would answer, so a dial that happens means the composite
     // chose to probe it.
     final tcp = _CountingTcp(
-      FakeTransport(devices: const [FakeDevice(id: '192.168.1.42:8765')]),
+      FakeTransport(devices: const [FakeDevice(id: '192.0.2.42:8765')]),
       endpoint,
     );
     final ble = FakeTransport(
@@ -761,7 +761,7 @@ void main() {
               'bridge_id': bridgeId,
               'name': 'WMR Bridge',
               'version': '0.2.4',
-              'hosts': ['192.168.1.42'],
+              'hosts': ['192.0.2.42'],
               'port': 8765,
               'path': '/wmr',
               'authRequired': false,
@@ -1607,7 +1607,7 @@ void main() {
       final notifier = container.read(realDeviceProvider.notifier);
 
       // 1. Initial Wi-Fi connect with bleFallback: true.
-      await notifier.connectWifi(host: '192.168.1.10', port: 8765);
+      await notifier.connectWifi(host: '192.0.2.10', port: 8765);
       expect(createdComposite, hasLength(1));
       expect(
         identical(
@@ -1619,7 +1619,7 @@ void main() {
 
       // 2. Same-host reconnect with bleFallback: true (unchanged
       // activeTransport and wifiDeviceId).
-      await notifier.connectWifi(host: '192.168.1.10', port: 8765);
+      await notifier.connectWifi(host: '192.0.2.10', port: 8765);
       expect(createdComposite, hasLength(2));
       expect(
         identical(
@@ -1631,7 +1631,7 @@ void main() {
 
       // 3. Toggle bleFallback: false on the same host.
       await notifier.connectWifi(
-        host: '192.168.1.10',
+        host: '192.0.2.10',
         port: 8765,
         bleFallback: false,
       );
@@ -1721,7 +1721,7 @@ class _EndpointAdapter extends FakeBleAdapter {
             'bridge_id': bridgeId,
             'name': 'WMR Bridge',
             'version': '0.2.4',
-            'hosts': ['192.168.1.42'],
+            'hosts': ['192.0.2.42'],
             'port': 8765,
             'path': '/wmr',
             'authRequired': false,
@@ -1884,7 +1884,7 @@ class _TestAddress implements InterfaceAddress {
   const _TestAddress();
 
   @override
-  String get address => '192.168.1.5';
+  String get address => '192.0.2.5';
 
   @override
   String get host => address;
@@ -1893,7 +1893,7 @@ class _TestAddress implements InterfaceAddress {
   InternetAddressType get type => InternetAddressType.IPv4;
 
   @override
-  Uint8List get rawAddress => Uint8List.fromList([192, 168, 1, 5]);
+  Uint8List get rawAddress => Uint8List.fromList([192, 0, 2, 5]);
 
   @override
   bool get isLoopback => false;
@@ -1911,7 +1911,7 @@ class _TestAddress implements InterfaceAddress {
   int get prefixLength => 24;
 
   @override
-  InternetAddress? get broadcast => InternetAddress('192.168.1.255');
+  InternetAddress? get broadcast => InternetAddress('192.0.2.255');
 }
 
 /// A TCP leg that would connect if dialled, counting every dial so a test can

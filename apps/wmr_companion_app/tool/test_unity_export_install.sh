@@ -75,7 +75,7 @@ dependencies {
 
 android {
     namespace "com.unity3d.player"
-    ndkPath "/home/liesa/Unity/Hub/Editor/6000.0.27f1/Editor/Data/PlaybackEngines/AndroidPlayer/NDK"
+    ndkPath "/home/user/Unity/Hub/Editor/6000.0.27f1/Editor/Data/PlaybackEngines/AndroidPlayer/NDK"
     ndkVersion "23.1.7779620"
     compileSdk 35
 

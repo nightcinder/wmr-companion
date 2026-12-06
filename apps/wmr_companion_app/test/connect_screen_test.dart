@@ -28,7 +28,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final wifi = FakeTransport(
-        devices: const [FakeDevice(id: '192.168.1.42:8765', mtu: 4096)],
+        devices: const [FakeDevice(id: '192.0.2.42:8765', mtu: 4096)],
       );
       var compositeBuilds = 0;
       WmrWsEndpoint? builtEndpoint;
@@ -45,11 +45,11 @@ void main() {
             lanDiscoveryProvider.overrideWithValue(
               () async => [
                 WmrWsEndpoint(
-                  host: '192.168.1.42',
+                  host: '192.0.2.42',
                   port: 8765,
                   bridgeId: 'pi-1',
                   name: 'LAN Bridge',
-                  candidateHosts: ['192.168.1.43'],
+                  candidateHosts: ['192.0.2.43'],
                 ),
               ],
             ),
@@ -87,9 +87,7 @@ void main() {
       await tester.ensureVisible(fallback);
       expect(tester.widget<CheckboxListTile>(fallback).value, isTrue);
 
-      final connect = find.byKey(
-        const Key('wifi-lan-connect-192.168.1.42:8765'),
-      );
+      final connect = find.byKey(const Key('wifi-lan-connect-192.0.2.42:8765'));
       await tester.ensureVisible(connect);
       await tester.tap(connect);
       await tester.runAsync(
@@ -100,9 +98,9 @@ void main() {
       expect(compositeBuilds, 1);
       // The discovered bridge's other interface reaches the transport, so a
       // failed primary host can fall back instead of the user losing the row.
-      expect(builtEndpoint?.hosts, ['192.168.1.42', '192.168.1.43']);
+      expect(builtEndpoint?.hosts, ['192.0.2.42', '192.0.2.43']);
       expect(find.text('State: connected, streaming'), findsOneWidget);
-      expect(find.text('Endpoint: 192.168.1.42:8765'), findsOneWidget);
+      expect(find.text('Endpoint: 192.0.2.42:8765'), findsOneWidget);
       expect(find.text('Active leg: TCP'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
@@ -985,12 +983,12 @@ class _UpgradeableBridge extends RealDeviceController {
   RealDeviceState build() => RealDeviceState(
     status: BleLinkStatus(
       wifiConnected ? BleLinkPhase.ready : BleLinkPhase.connectionLost,
-      deviceId: '192.168.1.42:8765',
+      deviceId: '192.0.2.42:8765',
     ),
-    deviceId: '192.168.1.42:8765',
-    connectedDeviceIds: wifiConnected ? const {'192.168.1.42:8765'} : const {},
+    deviceId: '192.0.2.42:8765',
+    connectedDeviceIds: wifiConnected ? const {'192.0.2.42:8765'} : const {},
     activeTransport: BridgeTransportKind.wifi,
-    wifiDeviceId: '192.168.1.42:8765',
+    wifiDeviceId: '192.0.2.42:8765',
     protocol: wifiConnected
         ? const WmrProtocolVersion(
             features: WmrBridgeFeatures.none,
@@ -1015,7 +1013,7 @@ class _DisconnectedFallback extends RealDeviceController {
   @override
   RealDeviceState build() => const RealDeviceState(
     activeTransport: BridgeTransportKind.wifi,
-    wifiDeviceId: '192.168.1.42:8765',
+    wifiDeviceId: '192.0.2.42:8765',
     wifiFallback: true,
   );
 }
