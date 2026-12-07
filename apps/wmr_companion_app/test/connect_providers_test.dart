@@ -11,7 +11,9 @@ import 'package:wmr_ble/wmr_ble.dart';
 import 'package:wmr_companion/wmr_companion.dart';
 import 'package:wmr_companion_app/services/app_installer.dart';
 import 'package:wmr_companion_app/services/app_release_checker.dart';
+import 'package:wmr_companion_app/services/bridge_token_store.dart';
 import 'package:wmr_companion_app/services/bridge_update_settings_store.dart';
+import 'package:wmr_companion_app/services/known_bridge_store.dart';
 import 'package:wmr_companion_app/ui/connect/connect_providers.dart';
 import 'package:wmr_companion_app/ui/debug/stream_settings.dart';
 import 'package:wmr_core/ble/ble_transport.dart';
@@ -19,6 +21,8 @@ import 'package:wmr_core/ble/fake_transport.dart';
 import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_ws/wmr_ws.dart';
 
+import 'services/memory_secure_token_backend.dart';
+import 'ui/memory_known_bridge_store.dart';
 import 'ui/raw_mode_notifier.dart';
 
 Future<void> _waitFor(
@@ -1644,6 +1648,296 @@ void main() {
       expect(seen.where((t) => identical(t, createdDirect[0])), isNotEmpty);
     },
   );
+
+  group('composite failure callbacks (#400)', () {
+    Future<HttpServer> startRejectingWsServer(String bridgeId) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      unawaited(() async {
+        await for (final request in server) {
+          if (!WebSocketTransformer.isUpgradeRequest(request)) {
+            request.response.statusCode = HttpStatus.notFound;
+            await request.response.close();
+            continue;
+          }
+          final socket = await WebSocketTransformer.upgrade(
+            request,
+            protocolSelector: (protocols) =>
+                protocols.contains(wmrWsSubprotocol) ? wmrWsSubprotocol : null,
+            compression: CompressionOptions.compressionOff,
+          );
+          socket.add(
+            jsonEncode({
+              'type': 'hello',
+              'protocol': 1,
+              'transport': 'wifi',
+              'device': 'wmr-pi',
+              'version': '0.3.26',
+              'hostname': 'pi',
+              'bridge_id': bridgeId,
+              'authRequired': true,
+              'streams': ['raw', 'decoded', 'batched'],
+              'recordSize': 56,
+              'batchMax': 9,
+              'fragmentCapacity': 244,
+            }),
+          );
+          unawaited(
+            socket
+                .listen((data) {
+                  final decoded = jsonDecode(data as String);
+                  if (decoded is Map && decoded['type'] == 'auth') {
+                    socket.add(
+                      jsonEncode({
+                        'type': 'error',
+                        'code': 'auth_failed',
+                        'message': 'bad token',
+                      }),
+                    );
+                    unawaited(socket.close(4401, 'auth_failed'));
+                  }
+                })
+                .asFuture<void>()
+                .catchError((Object _) {}),
+          );
+        }
+      }());
+      return server;
+    }
+
+    test(
+      'bleHandoffTransportFactoryProvider wires onNotifyUnsupported to status',
+      () async {
+        final adapter = FakeBleAdapter();
+        adapter.enableErrors[wmrBridgeBatchedCharUuid] =
+            const BleAdapterException(
+              'org.bluez.Error.NotSupported: StartNotify',
+            );
+        final ble = UniversalBleTransport(
+          adapter: adapter,
+          scanTimeout: const Duration(minutes: 5),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            realTransportProvider.overrideWithValue(ble),
+            lanInterfaceProbeProvider.overrideWithValue(() async => false),
+            bridgeTokenStoreProvider.overrideWithValue(
+              BridgeTokenStore(MemorySecureTokenBackend()),
+            ),
+            knownBridgeStoreProvider.overrideWithValue(
+              MemoryKnownBridgeStore(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(realDeviceProvider.notifier).connect('ble-pi-1');
+        await _waitFor(
+          () => (container.read(realDeviceProvider).status.message ?? '')
+              .contains('refused BLE notifications'),
+          reason: 'onNotifyUnsupported did not surface on realDeviceProvider',
+        );
+
+        final status = container.read(realDeviceProvider).status;
+        expect(status.message, contains('refused BLE notifications'));
+        expect(status.message, contains('FF14'));
+        expect(status.message, contains('Wi-Fi'));
+
+        // Also verify with a transport that emits no statusChanges on its own.
+        final silentBle = _NotSupportedBle(
+          devices: const [FakeDevice(id: 'silent-pi', mtu: 244)],
+        );
+        final handoff = container.read(bleHandoffTransportFactoryProvider)(
+          silentBle,
+        ) as CompositeBleTransport;
+        addTearDown(handoff.dispose);
+        expect(handoff.onNotifyUnsupported, isNotNull);
+        expect(handoff.onTokenMismatch, isNotNull);
+        await handoff.connect('silent-pi');
+        final errors = <Object>[];
+        final sub = handoff
+            .subscribe(
+              'silent-pi',
+              wmrBridgeServiceUuid,
+              wmrBridgeStreamCharUuid,
+            )
+            .listen((_) {}, onError: errors.add);
+        addTearDown(sub.cancel);
+        await _waitFor(
+          () =>
+              (container
+                          .read(realDeviceProvider)
+                          .deviceStatuses['silent-pi']
+                          ?.message ??
+                      '')
+                  .contains('FF11'),
+          reason: 'onNotifyUnsupported from silent transport did not surface',
+        );
+        expect(errors, isEmpty);
+      },
+    );
+
+    test('compositeWifiTransportFactoryProvider wires onNotifyUnsupported to status', () async {
+      final adapter = _EndpointAdapter(bridgeId: 'pi-1');
+      adapter.enableErrors[wmrBridgeBatchedCharUuid] =
+          const BleAdapterException(
+            'org.bluez.Error.NotSupported: StartNotify',
+          );
+      final ble = UniversalBleTransport(
+        adapter: adapter,
+        scanTimeout: const Duration(minutes: 5),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          realTransportProvider.overrideWithValue(ble),
+          lanInterfaceProbeProvider.overrideWithValue(() async => false),
+          bridgeTokenStoreProvider.overrideWithValue(
+            BridgeTokenStore(MemorySecureTokenBackend()),
+          ),
+          knownBridgeStoreProvider.overrideWithValue(MemoryKnownBridgeStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final dial = container
+          .read(realDeviceProvider.notifier)
+          .connectWifi(
+            host: '127.0.0.1',
+            port: 8765,
+            bridgeId: 'pi-1',
+            bleFallback: true,
+          );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      adapter.emitScanResult(
+        const BleScanResult(
+          deviceId: 'ble-pi-1',
+          name: 'WMR Bridge',
+          rssi: -45,
+        ),
+      );
+      await dial;
+
+      await _waitFor(
+        () => (container.read(realDeviceProvider).status.message ?? '')
+            .contains('refused BLE notifications'),
+        reason:
+            'Wi-Fi fallback onNotifyUnsupported did not surface '
+            '(phase=${container.read(realDeviceProvider).status.phase}, '
+            'msg=${container.read(realDeviceProvider).status.message}, '
+            'calls=${adapter.calls})',
+      );
+      final status = container.read(realDeviceProvider).status;
+      expect(status.message, contains('refused BLE notifications'));
+      expect(status.message, contains('Wi-Fi'));
+    });
+
+    test(
+      'bleHandoffTransportFactoryProvider wires onTokenMismatch to status',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+        final server = await startRejectingWsServer('pi-1');
+        addTearDown(() => server.close(force: true));
+
+        final adapter = _RotatingTokenEndpointAdapter(
+          bridgeId: 'pi-1',
+          port: server.port,
+        );
+        final ble = UniversalBleTransport(
+          adapter: adapter,
+          scanTimeout: const Duration(minutes: 5),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            realTransportProvider.overrideWithValue(ble),
+            lanInterfaceProbeProvider.overrideWithValue(() async => true),
+            bridgeTokenStoreProvider.overrideWithValue(
+              BridgeTokenStore(MemorySecureTokenBackend()),
+            ),
+            knownBridgeStoreProvider.overrideWithValue(
+              MemoryKnownBridgeStore(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(realDeviceProvider.notifier).connect('ble-pi-1');
+        await _waitFor(
+          () => (container.read(realDeviceProvider).status.message ?? '')
+              .toLowerCase()
+              .contains('token mismatch'),
+          timeout: const Duration(seconds: 15),
+          reason: 'onTokenMismatch did not surface on realDeviceProvider',
+        );
+
+        final state = container.read(realDeviceProvider);
+        expect(state.connected, isTrue);
+        expect(state.status.message, contains('Wi-Fi token mismatch'));
+        expect(state.status.message, contains('pi-1'));
+        expect(state.status.message, contains('/etc/wmr-bridge/token'));
+      }, _PassthroughHttpOverrides()),
+    );
+
+    test(
+      'compositeWifiTransportFactoryProvider wires onTokenMismatch to status',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+        final server = await startRejectingWsServer('pi-1');
+        addTearDown(() => server.close(force: true));
+
+        final adapter = _RotatingTokenEndpointAdapter(
+          bridgeId: 'pi-1',
+          port: server.port,
+        );
+        final ble = UniversalBleTransport(
+          adapter: adapter,
+          scanTimeout: const Duration(minutes: 5),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            realTransportProvider.overrideWithValue(ble),
+            lanInterfaceProbeProvider.overrideWithValue(() async => true),
+            bridgeTokenStoreProvider.overrideWithValue(
+              BridgeTokenStore(MemorySecureTokenBackend()),
+            ),
+            knownBridgeStoreProvider.overrideWithValue(
+              MemoryKnownBridgeStore(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final dial = container
+            .read(realDeviceProvider.notifier)
+            .connectWifi(
+              host: '127.0.0.1',
+              port: server.port,
+              bridgeId: 'pi-1',
+              token: 'initial-bad',
+              bleFallback: true,
+            );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        adapter.emitScanResult(
+          const BleScanResult(
+            deviceId: 'ble-pi-1',
+            name: 'WMR Bridge',
+            rssi: -45,
+          ),
+        );
+        await dial;
+
+        await _waitFor(
+          () => (container.read(realDeviceProvider).status.message ?? '')
+              .toLowerCase()
+              .contains('token mismatch'),
+          timeout: const Duration(seconds: 15),
+          reason: 'Wi-Fi fallback onTokenMismatch did not surface',
+        );
+
+        final state = container.read(realDeviceProvider);
+        expect(state.connected, isTrue);
+        expect(state.status.message, contains('Wi-Fi token mismatch'));
+        expect(state.status.message, contains('pi-1'));
+        expect(state.status.message, contains('/etc/wmr-bridge/token'));
+      }, _PassthroughHttpOverrides()),
+    );
+  });
 }
 
 /// Records what the platform installer was asked to do.
@@ -1941,5 +2235,71 @@ class _MemorySettingsStore implements BridgeUpdateSettingsStore {
   @override
   Future<void> save(bool includePreReleases) async {
     value = includePreReleases;
+  }
+}
+
+class _PassthroughHttpOverrides extends HttpOverrides {}
+
+class _NotSupportedBle extends FakeTransport {
+  _NotSupportedBle({required super.devices});
+
+  @override
+  Stream<BleNotification> subscribe(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid,
+  ) => Stream<BleNotification>.error(
+    StateError('org.bluez.Error.NotSupported: StartNotify'),
+  );
+}
+
+class _RotatingTokenEndpointAdapter extends FakeBleAdapter {
+  _RotatingTokenEndpointAdapter({required this.bridgeId, required this.port});
+
+  final String bridgeId;
+  final int port;
+  int _tokenReads = 0;
+
+  @override
+  Future<Uint8List> read(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) async {
+    final lower = characteristicUuid.toLowerCase();
+    if (lower == wmrBridgeVersionCharUuid) {
+      return Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'type': 'wmr_ble_endpoint',
+            'protocol': 1,
+            'bridge_id': bridgeId,
+            'name': 'WMR Bridge',
+            'version': '0.3.26',
+            'hosts': ['127.0.0.1'],
+            'port': port,
+            'path': '/wmr',
+            'authRequired': true,
+          }),
+        ),
+      );
+    }
+    if (lower == wmrBridgeConfigCharUuid) {
+      return Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'type': 'wmr_ble_session',
+            'token': 'stale-${_tokenReads++}',
+          }),
+        ),
+      );
+    }
+    return super.read(
+      deviceId,
+      serviceUuid,
+      characteristicUuid,
+      timeout: timeout,
+    );
   }
 }

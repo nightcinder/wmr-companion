@@ -417,10 +417,17 @@ class RealPanel extends ConsumerWidget {
             Builder(
               builder: (context) {
                 final devStatus = s.deviceStatuses[id];
-                return Text(
-                  'Bridge $id: MTU ${devStatus?.mtu ?? '-'}, '
-                  'priority: ${devStatus?.priorityRequested == true ? "requested" : "n/a"}',
-                  style: mono,
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bridge $id: MTU ${devStatus?.mtu ?? '-'}, '
+                      'priority: ${devStatus?.priorityRequested == true ? "requested" : "n/a"}',
+                      style: mono,
+                    ),
+                    if (devStatus?.message != null && id != status.deviceId)
+                      Text(devStatus!.message!),
+                  ],
                 );
               },
             ),
