@@ -319,6 +319,8 @@ class LinkTimelineRecorder {
     _failoverCandidateCount = null;
     _upgradeOutcome = null;
     _upgradeCandidateCount = null;
+    _recoveryLane = null;
+    _recoveryUs = null;
   }
 
   /// Freezes the standing marks as one finished episode, oldest dropped
