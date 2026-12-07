@@ -328,6 +328,34 @@ void main() {
   });
 
   test(
+    'a missing XREAL plugin maps to unavailable without link stage',
+    () async {
+      final platform = _FakeXrealPlatform()
+        ..capabilityError = MissingPluginException(
+          'No implementation found for method capabilities',
+        );
+
+      await expectLater(
+        XrealAir2UltraTrackingSource.create(enabled: true, platform: platform),
+        throwsA(
+          isA<TrackingException>()
+              .having(
+                (error) => error.kind,
+                'kind',
+                TrackingExceptionKind.unavailable,
+              )
+              .having((error) => error.stage, 'stage', isNull)
+              .having(
+                (error) => error.message,
+                'message',
+                contains('XREAL tracking plugin'),
+              ),
+        ),
+      );
+    },
+  );
+
+  test(
     'camera permission denial from fixture maps to permissionDenied',
     () async {
       final fixture = _fixture('xreal_permission_denied.json');

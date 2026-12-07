@@ -219,6 +219,11 @@ class XrealAir2UltraTrackingSource implements TrackingSource {
     final Map<String, Object?> raw;
     try {
       raw = await platform.capabilities();
+    } on MissingPluginException {
+      throw const TrackingException(
+        TrackingExceptionKind.unavailable,
+        'This build does not include the XREAL tracking plugin.',
+      );
     } on PlatformException catch (error) {
       throw _mapPlatformError(error);
     }
