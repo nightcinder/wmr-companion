@@ -246,6 +246,50 @@ void main() {
     expect(source.disposed, isTrue);
   });
 
+  test(
+    'missing XREAL or Android XR plugin reports unavailable, not fallback',
+    () async {
+      final xrealSelector = TrackingSourceSelector(
+        detector: _FakeDetector(_xreal),
+        flags: flags(xreal: true),
+        xrealSource: () async => throw const TrackingException(
+          TrackingExceptionKind.unavailable,
+          'This build does not include the XREAL tracking plugin.',
+        ),
+      );
+
+      final xrealSelection = await xrealSelector.select();
+
+      expect(xrealSelection.status, TrackingSelectionStatus.unavailable);
+      expect(xrealSelection.source, isNull);
+      expect(xrealSelection.message, contains('XREAL tracking plugin'));
+
+      final androidXrSelector = TrackingSourceSelector(
+        detector: _FakeDetector(
+          const GlassesDetection(
+            vendor: GlassesVendor.androidXr,
+            host: GlassesHost.unknown,
+            usbPermissionGranted: true,
+          ),
+        ),
+        flags: flags(androidXr: true),
+        androidXrSource: () async => throw const TrackingException(
+          TrackingExceptionKind.unavailable,
+          'This build does not include the Android XR tracking plugin.',
+        ),
+      );
+
+      final androidXrSelection = await androidXrSelector.select();
+
+      expect(androidXrSelection.status, TrackingSelectionStatus.unavailable);
+      expect(androidXrSelection.source, isNull);
+      expect(
+        androidXrSelection.message,
+        contains('Android XR tracking plugin'),
+      );
+    },
+  );
+
   test('a factory returning null reports unavailable', () async {
     final selector = TrackingSourceSelector(
       detector: _FakeDetector(_viture),

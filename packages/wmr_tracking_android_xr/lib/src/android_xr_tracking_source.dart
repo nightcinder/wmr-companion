@@ -90,6 +90,11 @@ class AndroidXrTrackingSource implements TrackingSource {
     final Map<String, Object?> raw;
     try {
       raw = await platform.capabilities();
+    } on MissingPluginException {
+      throw const TrackingException(
+        TrackingExceptionKind.unavailable,
+        'This build does not include the Android XR tracking plugin.',
+      );
     } on PlatformException catch (error) {
       throw _mapPlatformError(error);
     }
