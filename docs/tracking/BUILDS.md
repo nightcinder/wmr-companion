@@ -3,29 +3,47 @@
 Companion app Android builds. Source: `apps/wmr_companion_app/tool/build_flavor.sh`,
 `apps/wmr_companion_app/tool/install_unity_export.sh`,
 `apps/wmr_companion_app/android/app/build.gradle.kts` and
-`apps/wmr_companion_app/android/settings.gradle.kts`. No build here has been run on
-hardware; these are compile/packaging facts only.
+`apps/wmr_companion_app/android/settings.gradle.kts`. No VITURE or XREAL build has
+run on hardware; for those vendors these are compile/packaging facts only. The
+Android XR runs that exist are listed in the Hardware row.
 
-## Last documented release: v0.3.19 unified APK
+## Last documented release: v0.3.26 unified APK
 
 | Item | Value |
 |---|---|
-| Tag / commit | `v0.3.19` (release tag) at `136be00` |
-| App version | `0.3.19+24` (`versionName 0.3.19`, `versionCode 2024` for `arm64-v8a`) |
-| Artifact | `wmr-companion-0.3.19-unified-arm64-v8a.apk`, 430,900,214 B, SHA-256 `4e1973aa006bf7e85282d917cdcee7f8c2082723f6b90b10878093ae72478e27` |
+| Tag / commit | `v0.3.26` (release tag) at `dedc41d69bb1b8c036d0121b76088fa8f5ca05d5` |
+| App version | `0.3.26+34` (`versionName 0.3.26`, `versionCode 2034` for `arm64-v8a`) |
+| Artifact | `wmr-companion-0.3.26-unified-arm64-v8a.apk`, 431,284,283 B, SHA-256 `6bcc78c7d099e283aff3dc8b8cca6f69be541fe8ad76a8b167750a4a7139dfa9` |
 | Flavor | `unified`, linking one shared `unityLibrary` with VITURE 0.9.0 and XREAL 3.1.0; the vendor is selected at runtime |
 | Unified or fallback | Truly unified. Per-vendor build flavors were dropped in 0.3.2; `unified` is the only published flavor |
 | Signing | Project release key (`CN=WMR Companion`); signed by CI on `v*` tags |
-| Hardware | **Not run on a VITURE or XREAL device**; vendor dispatch, tracking rates and permissions are unverified. The 0.3.15 and 0.3.16 builds ran on a Google Aura headset for pose-filter captures (`../runs/sheets/pose-filter.md`) |
+| Hardware | **Not run on a VITURE or XREAL device**; vendor dispatch, tracking rates and permissions are unverified. Android XR runs exist: the 0.3.15 and 0.3.16 builds ran on a Google Aura headset, and the 0.3.27 build at `8ff1265` made the 2026-11-29 capture, all for pose-filter captures (`../runs/sheets/pose-filter.md`) |
 | Licence gate | Pinned `unity-export-1.4` (SHA-256 `da077615c7925a37fea7c41f8815ff2ff25e760b7c5c4be3c04f84a7467bfae3`); owner approved SDK redistribution |
 
-Release notes: [`v0.3.19`](https://github.com/nightcinder/wmr-companion/releases/tag/v0.3.19).
-This is the signed (project-key) cut at commit `136be00`. It adds pure-Dart LAN discovery in `wmr_ws`, a `CompositeBleTransport` TCP-to-BLE fallback in `wmr_companion`, a native visionOS app scaffold, and CI scanning with CodeQL, OSV and MobSF. It removes the GATT latency probe. The 0.3.17 Semgrep, gitleaks and Dependabot scans remain, as do the six-run pose-filter corpus, the 0.3.16 Android XR gate and vendor-player guard, the 0.3.15 six-run pose capture protocol, the 0.3.14 `unity-export-1.4` head-pose path, Bench skeleton and stereo panes.
+Latest pre-release: [`v0.3.27-rc.5`](https://github.com/nightcinder/wmr-companion/releases/tag/v0.3.27-rc.5),
+pre-release tag at `dd08090b4e308b25dfb48bb848c480039d3c1f89`, published 2026-11-30, app
+version `0.3.27+35`. Its artifact is `wmr-companion-0.3.27-rc.5-unified-arm64-v8a.apk`,
+431,480,891 B, SHA-256 `1f310df27a6babef0a49f46ad4c648155922e37a4b7c828ee118d1c0164f0dd9`.
+
+Release notes: [`v0.3.26`](https://github.com/nightcinder/wmr-companion/releases/tag/v0.3.26)
+and [`v0.3.25`](https://github.com/nightcinder/wmr-companion/releases/tag/v0.3.25).
+v0.3.26 is the signed (project-key) cut at commit `dedc41d`. It makes the Wi-Fi
+transport detect a half-open TCP connection: when a pong misses the liveness
+timeout, the transport closes the stalled socket and fails the session over to BLE
+(ONY-1476). It keeps the 0.3.19 pure-Dart LAN discovery and the
+`CompositeBleTransport` TCP-to-BLE fallback, the 0.3.17 Semgrep, gitleaks and
+Dependabot scans, the six-run pose-filter corpus, the 0.3.16 Android XR gate and
+vendor-player guard, the 0.3.15 six-run pose capture protocol, and the 0.3.14
+`unity-export-1.4` head-pose path. It also carries the CI scanning with CodeQL,
+OSV and MobSF that arrived in 0.3.19. `CHANGELOG.md` lists the pre-release changes
+since v0.3.26 under `0.3.27+35`.
 
 Host-side pre-flight (no device): `python3 apps/wmr_companion_app/tool/check_unified_apk.py <apk>`
 checks the merged permissions, both Unity runtimes and their versions, the vendor
-metadata and the tracking/session classes in the dex. The last recorded pass is
-on the v0.3.19 artifact. The open gaps are listed in [PREFLIGHT.md](PREFLIGHT.md).
+metadata and the tracking/session classes in the dex. The `release-unified` job
+runs it on every `v*` tag build before it publishes, so the v0.3.26 and v0.3.27
+pre-release APKs passed it. The last pass written up in these docs is on the
+v0.3.12 artifact ([PREFLIGHT.md](PREFLIGHT.md)). The open gaps are listed there.
 
 ## Release signing
 
