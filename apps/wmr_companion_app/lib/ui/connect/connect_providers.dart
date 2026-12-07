@@ -12,6 +12,7 @@ import 'package:wmr_companion/wmr_companion.dart'
     show CompositeBleTransport, CompositeLeg;
 import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
+import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_core/services/controller_service.dart';
 import 'package:wmr_ws/wmr_ws.dart';
 
@@ -56,19 +57,13 @@ final bleHandoffTransportFactoryProvider =
             disposeBle: false,
             // A refused (`auth_failed`) token must not be redialled from the
             // cache; BLE FF13 re-teaches the right one through onTokenLearned.
-            onTokenInvalidated: (bridgeId, hosts) => unawaited(
-              ref
-                  .read(bridgeTokenStoreProvider)
-                  .clear(bridgeId: bridgeId, hosts: hosts),
-            ),
-            onTokenLearned: (bridgeId, hosts, port, token) {
-              unawaited(
-                ref
-                    .read(bridgeTokenStoreProvider)
-                    .save(bridgeId: bridgeId, hosts: hosts, token: token),
-              );
-              unawaited(_rememberLearnedBridge(ref, bridgeId, hosts, port));
-            },
+            onTokenInvalidated: (bridgeId, hosts) =>
+                _clearInvalidatedToken(ref, bridgeId, hosts),
+            onTokenLearned: (bridgeId, hosts, port, token) =>
+                _saveLearnedToken(ref, bridgeId, hosts, port, token),
+            onTokenMismatch: (bridgeId) => _reportTokenMismatch(ref, bridgeId),
+            onNotifyUnsupported: (deviceId, characteristicUuid) =>
+                _reportNotifyUnsupported(ref, deviceId, characteristicUuid),
           ),
     );
 
@@ -226,14 +221,13 @@ final compositeWifiTransportFactoryProvider =
           // The shared BLE transport outlives the composite and is disposed
           // by [realTransportProvider].
           disposeBle: false,
-          onTokenLearned: (bridgeId, hosts, port, token) {
-            unawaited(
-              ref
-                  .read(bridgeTokenStoreProvider)
-                  .save(bridgeId: bridgeId, hosts: hosts, token: token),
-            );
-            unawaited(_rememberLearnedBridge(ref, bridgeId, hosts, port));
-          },
+          onTokenInvalidated: (bridgeId, hosts) =>
+              _clearInvalidatedToken(ref, bridgeId, hosts),
+          onTokenLearned: (bridgeId, hosts, port, token) =>
+              _saveLearnedToken(ref, bridgeId, hosts, port, token),
+          onTokenMismatch: (bridgeId) => _reportTokenMismatch(ref, bridgeId),
+          onNotifyUnsupported: (deviceId, characteristicUuid) =>
+              _reportNotifyUnsupported(ref, deviceId, characteristicUuid),
         );
         return WifiLink(
           composite,
@@ -246,6 +240,45 @@ final compositeWifiTransportFactoryProvider =
         );
       };
     });
+
+void _clearInvalidatedToken(Ref ref, String bridgeId, List<String> hosts) {
+  if (!ref.mounted) return;
+  unawaited(
+    ref.read(bridgeTokenStoreProvider).clear(bridgeId: bridgeId, hosts: hosts),
+  );
+}
+
+void _saveLearnedToken(
+  Ref ref,
+  String bridgeId,
+  List<String> hosts,
+  int port,
+  String token,
+) {
+  if (!ref.mounted) return;
+  unawaited(
+    ref
+        .read(bridgeTokenStoreProvider)
+        .save(bridgeId: bridgeId, hosts: hosts, token: token),
+  );
+  unawaited(_rememberLearnedBridge(ref, bridgeId, hosts, port));
+}
+
+void _reportTokenMismatch(Ref ref, String bridgeId) {
+  if (!ref.mounted) return;
+  ref.read(realDeviceProvider.notifier).reportTokenMismatch(bridgeId);
+}
+
+void _reportNotifyUnsupported(
+  Ref ref,
+  String deviceId,
+  String characteristicUuid,
+) {
+  if (!ref.mounted) return;
+  ref
+      .read(realDeviceProvider.notifier)
+      .reportNotifyUnsupported(deviceId, characteristicUuid);
+}
 
 /// Saves the endpoint a BLE FF13/FF16 exchange discovered, so the next launch
 /// reconnects to that bridge by default instead of waiting for a scan.
@@ -688,6 +721,9 @@ class RealDeviceController extends Notifier<RealDeviceState> {
 
   final Map<String, int> _reconnectAttempts = {};
   final Set<String> _reconnecting = {};
+  final Map<String, String> _notifyUnsupportedMessages = {};
+  final Map<String, String> _tokenMismatchMessages = {};
+  String? _globalTokenMismatchMessage;
 
   WifiLink? _wifiLink;
   BleTransport? _wifiTransport;
@@ -918,6 +954,167 @@ class RealDeviceController extends Notifier<RealDeviceState> {
     _handleLinkStatus(s);
   }
 
+  /// Surfaces a provisioning-only bridge's StartNotify refusal so the user
+  /// sees why no stream arrives and knows to connect over Wi-Fi.
+  void reportNotifyUnsupported(String deviceId, String characteristicUuid) {
+    if (!ref.mounted) return;
+    final targetId = _resolveDeviceId(deviceId);
+    final label = _characteristicLabel(characteristicUuid);
+    _notifyUnsupportedMessages[targetId] =
+        'Bridge refused BLE notifications ($label). '
+        'Connect over Wi-Fi to stream.';
+    _refreshDeviceStatus(targetId);
+  }
+
+  String _resolveDeviceId(String deviceId) {
+    if (state.activeTransport == BridgeTransportKind.wifi) {
+      final wifiId = _wifiDeviceId;
+      final active = transport;
+      if (wifiId != null && active is CompositeBleTransport) {
+        try {
+          if (deviceId == wifiId || deviceId == active.bleDeviceIdFor(wifiId)) {
+            return wifiId;
+          }
+        } catch (_) {}
+      }
+    }
+    return deviceId;
+  }
+
+  /// Surfaces a repeated Wi-Fi auth mismatch after the composite stops
+  /// retrying TCP upgrades, directing the user to the Wi-Fi token field.
+  void reportTokenMismatch(String bridgeId) {
+    if (!ref.mounted) return;
+    final trimmed = bridgeId.trim();
+    final label = trimmed.isEmpty ? '' : ' ($trimmed)';
+    final message =
+        'Wi-Fi token mismatch$label. Enter the token from '
+        '/etc/wmr-bridge/token on the Pi in the Wi-Fi tab and reconnect.';
+    final targets = _devicesForBridgeId(trimmed);
+    if (targets.isEmpty) {
+      _globalTokenMismatchMessage = message;
+      _lastStatus = _withDeviceNotices(_lastStatus);
+      _update(status: _connectedDeviceIds.isEmpty ? _lastStatus : null);
+      return;
+    }
+    for (final id in targets) {
+      _tokenMismatchMessages[id] = message;
+      _refreshDeviceStatus(id);
+    }
+  }
+
+  List<String> _devicesForBridgeId(String bridgeId) {
+    final candidates = <String>{
+      ..._connectedDeviceIds,
+      ..._connectingDeviceIds,
+      if (state.activeTransport == BridgeTransportKind.wifi &&
+          _wifiDeviceId != null)
+        _wifiDeviceId!,
+    };
+    if (bridgeId.isNotEmpty) {
+      final active = transport;
+      if (active is CompositeBleTransport) {
+        final matched = <String>[];
+        for (final id in candidates) {
+          try {
+            if (active.bridgeIdFor(id) == bridgeId) {
+              matched.add(id);
+            }
+          } catch (_) {}
+        }
+        if (matched.isNotEmpty) return matched;
+      }
+    }
+    if (state.activeTransport == BridgeTransportKind.wifi &&
+        _wifiDeviceId != null) {
+      return [_wifiDeviceId!];
+    }
+    if (_connectedDeviceIds.isNotEmpty) return [_connectedDeviceIds.first];
+    if (_connectingDeviceIds.isNotEmpty) return [_connectingDeviceIds.first];
+    final currentId = state.deviceId;
+    if (currentId != null) return [currentId];
+    return const [];
+  }
+
+  static String _characteristicLabel(String uuid) =>
+      switch (uuid.toLowerCase()) {
+        wmrBridgeStreamCharUuid => 'FF11',
+        wmrBridgeDecodedCharUuid => 'FF12',
+        wmrBridgeBatchedCharUuid => 'FF14',
+        wmrBridgeEchoCharUuid => 'FF15',
+        _ => uuid,
+      };
+
+  String? _deviceNoticeFor(String? deviceId) {
+    final parts = <String>[
+      if (deviceId != null && _notifyUnsupportedMessages[deviceId] != null)
+        _notifyUnsupportedMessages[deviceId]!,
+      if (deviceId != null && _tokenMismatchMessages[deviceId] != null)
+        _tokenMismatchMessages[deviceId]!,
+      if (deviceId == null && _globalTokenMismatchMessage != null)
+        _globalTokenMismatchMessage!,
+    ];
+    if (parts.isEmpty) return null;
+    return parts.join('\n');
+  }
+
+  BleLinkStatus _withDeviceNotices(BleLinkStatus s) {
+    final notice = _deviceNoticeFor(s.deviceId);
+    if (notice == null) return s;
+    final existing = s.message;
+    final String combined;
+    if (existing == null || existing.isEmpty) {
+      combined = notice;
+    } else if (existing.contains(notice)) {
+      combined = existing;
+    } else if (s.phase == BleLinkPhase.connectFailed &&
+        s.deviceId != null &&
+        _notifyUnsupportedMessages[s.deviceId] != null &&
+        existing.contains('org.bluez.Error.NotSupported')) {
+      combined = notice;
+    } else {
+      combined = '$existing\n$notice';
+    }
+    return BleLinkStatus(
+      s.phase,
+      deviceId: s.deviceId,
+      message: combined,
+      mtu: s.mtu,
+      priorityRequested: s.priorityRequested,
+      warnings: s.warnings,
+    );
+  }
+
+  void _refreshDeviceStatus(String deviceId) {
+    final existing = _deviceStatuses[deviceId];
+    final updated = _withDeviceNotices(
+      existing ??
+          BleLinkStatus(
+            _lastStatus.phase,
+            deviceId: deviceId,
+            mtu: _lastStatus.mtu,
+            priorityRequested: _lastStatus.priorityRequested,
+            warnings: _lastStatus.warnings,
+          ),
+    );
+    _deviceStatuses[deviceId] = updated;
+    if (_lastStatus.deviceId == null || _lastStatus.deviceId == deviceId) {
+      _lastStatus = updated;
+    }
+    _update();
+  }
+
+  void _clearDeviceNotices([String? deviceId]) {
+    if (deviceId != null) {
+      _notifyUnsupportedMessages.remove(deviceId);
+      _tokenMismatchMessages.remove(deviceId);
+      return;
+    }
+    _notifyUnsupportedMessages.clear();
+    _tokenMismatchMessages.clear();
+    _globalTokenMismatchMessage = null;
+  }
+
   void _handleLinkStatus(BleLinkStatus s) {
     // While the radio is off a lost or ended BLE-carried link is a radio
     // loss, whichever tab reported it: the status stays honest for the UI
@@ -942,6 +1139,12 @@ class RealDeviceController extends Notifier<RealDeviceState> {
     }
     if (s.deviceId != null) {
       final id = s.deviceId!;
+      if (s.phase == BleLinkPhase.disconnected ||
+          s.phase == BleLinkPhase.disconnecting ||
+          s.phase == BleLinkPhase.connectionLost) {
+        _clearDeviceNotices(id);
+      }
+      s = _withDeviceNotices(s);
       _deviceStatuses[id] = s;
       if (s.phase == BleLinkPhase.ready) {
         _connectedDeviceIds.add(id);
@@ -991,6 +1194,8 @@ class RealDeviceController extends Notifier<RealDeviceState> {
           }
         }
       }
+    } else {
+      s = _withDeviceNotices(s);
     }
     _lastStatus = s;
     final effectiveStatus = _connectedDeviceIds.isNotEmpty
@@ -1442,6 +1647,8 @@ class RealDeviceController extends Notifier<RealDeviceState> {
       return;
     }
     _parkedBleDeviceIds.remove(deviceId);
+    _clearDeviceNotices(deviceId);
+    _globalTokenMismatchMessage = null;
     // Dials are numbered per bridge. A superseded dial still in flight must
     // not publish its result, dispose the newer dial's service, or unpublish
     // its bookkeeping.
@@ -2479,6 +2686,7 @@ class RealDeviceController extends Notifier<RealDeviceState> {
       await _disconnect(forget: false);
     }
     await _disposeWifiTransport();
+    _clearDeviceNotices();
     _lastStatus = const BleLinkStatus(BleLinkPhase.connecting);
     _wifiDeviceId = id;
     final link = bleFallback
@@ -2601,6 +2809,7 @@ class RealDeviceController extends Notifier<RealDeviceState> {
     _reconnectAttempts.clear();
     _reconnecting.clear();
     _disconnectEpoch++;
+    _clearDeviceNotices();
 
     final transport = _bleHandoffTransport;
     final ids = {..._connectedDeviceIds, ..._connectingDeviceIds};
@@ -2636,6 +2845,7 @@ class RealDeviceController extends Notifier<RealDeviceState> {
       _reconnectAttempts.remove(deviceId);
       _reconnecting.remove(deviceId);
       _disconnectEpoch++;
+      _clearDeviceNotices(deviceId);
 
       _cancelBleCompositeState(deviceId);
       _connectingDeviceIds.remove(deviceId);
@@ -2674,6 +2884,7 @@ class RealDeviceController extends Notifier<RealDeviceState> {
     _reconnectAttempts.clear();
     _reconnecting.clear();
     _disconnectEpoch++;
+    _clearDeviceNotices();
 
     _intentionalDisconnect = true;
     try {
