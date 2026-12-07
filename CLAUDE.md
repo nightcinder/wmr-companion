@@ -22,7 +22,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
   - `dart format --output=none --set-exit-if-changed <dirs>` from the repo root (CI's exact dir list is in the `build-static` job; `apps/wmr_companion_app` is formatted only under `lib` and `test`)
   - `flutter analyze`
   - `flutter test`
-  - `flutter run --flavor base -d <device>` (BLE needs a physical phone; emulators do not work)
+  - `flutter run --flavor base -d <device> --device-user 0` (BLE needs a physical phone; emulators do not work; `--device-user 0` keeps it out of the work profile)
   - `tool/build_flavor.sh base` (flavors: `base`, `unified`; only unified ships)
 - Per-package:
   - `packages/wmr_core`: `dart test` (also `dart pub get`, `dart analyze`)
@@ -64,7 +64,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
 - Timeline and timestamp state is per attempt: reset every field at the start of a new connect or dial episode, and do not stamp disconnect for a dial that never started. Use `link_timeline.episode_last_tcp_record_us` for the current outage, not the live top-level value.
 - Tests that override timeouts or budgets (`tcpProbeBudget`, `bootDarkRoute`) must not back claims about production defaults.
 - Per-candidate caps must not shrink a lone candidate's budget.
-- Before installing a new debug APK on a device, uninstall `com.onyxlens.wmr_companion.debug` first (`adb install -r` keeps stale app data).
+- Before installing a new debug APK on a device, uninstall `com.onyxlens.wmr_companion.debug` first (`adb install -r` keeps stale app data). On the phone, install with `adb install --user 0` so the app lands only in the personal profile, not the work profile.
 
 ## Conventions
 - Tests must be hardware-free (use `FakeTransport`).

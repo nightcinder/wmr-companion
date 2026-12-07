@@ -97,7 +97,7 @@ Debug and release builds use different keys:
 ```sh
 adb uninstall com.onyxlens.wmr_companion
 adb uninstall --user 10 com.onyxlens.wmr_companion   # work profile, if present
-adb install wmr-companion-X.Y.Z-unified-arm64-v8a.apk
+adb install --user 0 wmr-companion-X.Y.Z-unified-arm64-v8a.apk   # personal profile only
 ```
 
 Debug builds after 0.3.3 use the `com.onyxlens.wmr_companion.debug` package
