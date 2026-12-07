@@ -170,7 +170,19 @@ void main() {
         .listen(batched.add);
     addTearDown(batchedSub.cancel);
 
-    await waitFor(() => server.activeStream == 'batched');
+    // Wait for the daemon to receive the *second* batched subscription.
+    // `activeStream` alone is not enough: it still names the first
+    // subscription until the queued `unsubscribe` arrives, so a wait on it
+    // returns before the switch has happened.
+    await waitFor(
+      () =>
+          server
+              .messagesOfType('subscribe')
+              .where((message) => message['stream'] == 'batched')
+              .length ==
+          2,
+      reason: 'the switch back must reach the daemon',
+    );
     final bytes = encodeDecodedRecord(record(0, 9));
     server.sendBinary(bytes);
     await waitFor(() => batched.isNotEmpty);
