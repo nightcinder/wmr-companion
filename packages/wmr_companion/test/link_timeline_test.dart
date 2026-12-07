@@ -132,4 +132,45 @@ void main() {
     recorder.onTcpRecord(1200, wallUs: 3000, session: 's2');
     expect(notifications, 2);
   });
+
+  test('a second lost failover clears the prior recovery marks and records '
+      'its own redial', () {
+    final recorder = LinkTimelineRecorder();
+
+    // Episode 1: lost failover closed by a redial.
+    recorder.onStallDetected(1000);
+    recorder.onFailoverBegin(1100);
+    recorder.onFailoverLost(candidates: 0, reason: 'no_candidate');
+    expect(recorder.awaitsRecovery, isTrue);
+    recorder.onRecovery(3000, lane: 'redial');
+    expect(recorder.awaitsRecovery, isFalse);
+
+    // Episode 2: a fresh stall opens a new episode and archives episode 1.
+    recorder.onStallDetected(6000);
+    expect(recorder.snapshot['recovery_lane'], isNull);
+    expect(recorder.snapshot['recovery_us'], isNull);
+
+    recorder.onFailoverBegin(6100);
+    recorder.onFailoverLost(candidates: 0, reason: 'no_candidate');
+    expect(recorder.awaitsRecovery, isTrue);
+
+    recorder.onRecovery(8000, lane: 'redial');
+    expect(recorder.awaitsRecovery, isFalse);
+
+    final marks = recorder.snapshot;
+    expect(marks['failover_begin_us'], 6100);
+    expect(marks['recovery_lane'], 'redial');
+    expect(marks['recovery_us'], 8000);
+    expect(
+      marks['recovery_us']! as int,
+      greaterThan(marks['failover_begin_us']! as int),
+    );
+
+    final episodes = marks['episodes']! as List<Object?>;
+    expect(episodes, hasLength(1));
+    final archivedEp1 = episodes.single! as Map<String, Object?>;
+    expect(archivedEp1['failover_begin_us'], 1100);
+    expect(archivedEp1['recovery_lane'], 'redial');
+    expect(archivedEp1['recovery_us'], 3000);
+  });
 }
