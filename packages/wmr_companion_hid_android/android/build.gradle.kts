@@ -79,3 +79,36 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.17")
     testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.10.1")
 }
+
+// Robolectric downloads its android-all jar from Maven Central the first time a
+// test class runs, outside Gradle's dependency cache and with no retry, so one
+// failed fetch fails the whole class as `initializationError` (seen in CI on
+// 2026-12-07 and 2026-12-10). Gradle resolves the jar here instead (cached,
+// with retries) and Robolectric is pointed at the copy, so the tests never
+// fetch anything themselves.
+//
+// The version must match what this Robolectric release asks for at the SDK the
+// tests pin with @Config(sdk = [33]): Android 13, build 9030017, and the
+// pre-instrumented revision (i7 in Robolectric 4.17). When Robolectric or the
+// pinned SDK changes, update it; a mismatch fails with "Path is not a file".
+// Keep in step with the other Robolectric package's build.gradle.kts.
+val robolectricAndroidAll: Configuration by configurations.creating {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+}
+
+dependencies {
+    robolectricAndroidAll("org.robolectric:android-all-instrumented:13-robolectric-9030017-i7")
+}
+
+val robolectricJarsDir = layout.buildDirectory.dir("robolectric-jars")
+
+val syncRobolectricJars by tasks.registering(Sync::class) {
+    from(robolectricAndroidAll)
+    into(robolectricJarsDir)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(syncRobolectricJars)
+    systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
+}

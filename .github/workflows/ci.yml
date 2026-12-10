@@ -495,6 +495,14 @@ jobs:
         working-directory: apps/wmr_companion_app
         run: tool/test_flavor_wiring.sh
 
+      # This job is the single writer of the Gradle cache, and the Kotlin job
+      # only reads it. Resolving the Robolectric android-all jar here puts it in
+      # that cache, so the Kotlin tests find it without a download (see the
+      # Robolectric block in the two plugins' build.gradle.kts).
+      - name: Seed the Robolectric android-all jar into the Gradle cache
+        working-directory: apps/wmr_companion_app/android
+        run: ./gradlew :wmr_tracking_dispatch:syncRobolectricJars :wmr_companion_hid_android:syncRobolectricJars
+
       # The APK left behind is the no-export build the wiring script finishes
       # with, which is the same artifact this job uploaded before the shards
       # were split.
