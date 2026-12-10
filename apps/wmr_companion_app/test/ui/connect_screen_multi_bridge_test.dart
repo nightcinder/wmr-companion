@@ -42,7 +42,7 @@ void main() {
     final wifiTransport =
         wifi ??
         FakeTransport(
-          devices: const [FakeDevice(id: '192.168.1.42:8765', mtu: 4096)],
+          devices: const [FakeDevice(id: '192.0.2.42:8765', mtu: 4096)],
         );
     await tester.pumpWidget(
       ProviderScope(
@@ -85,17 +85,17 @@ void main() {
   ) async {
     WmrWsEndpoint? seen;
     final wifi = FakeTransport(
-      devices: const [FakeDevice(id: '192.168.1.42:8765', mtu: 4096)],
+      devices: const [FakeDevice(id: '192.0.2.42:8765', mtu: 4096)],
     );
     await open(
       tester,
       discovery: () async => [
         WmrWsEndpoint(
-          host: '192.168.1.42',
+          host: '192.0.2.42',
           port: 8765,
           bridgeId: 'bridge-1',
           name: 'WMR Bridge',
-          candidateHosts: const ['192.168.1.43'],
+          candidateHosts: const ['192.0.2.43'],
         ),
       ],
       wifi: wifi,
@@ -109,10 +109,10 @@ void main() {
     await tester.tap(find.byKey(const Key('wifi-panel-expand')));
     await tester.pump();
     expect(find.byKey(const Key('wifi-lan-row-bridge-1')), findsOneWidget);
-    expect(find.textContaining('also 192.168.1.43'), findsOneWidget);
+    expect(find.textContaining('also 192.0.2.43'), findsOneWidget);
     expect(find.text('State: connected, streaming'), findsOneWidget);
-    expect(find.text('Endpoint: 192.168.1.42:8765'), findsOneWidget);
-    expect(seen?.hosts, ['192.168.1.42', '192.168.1.43']);
+    expect(find.text('Endpoint: 192.0.2.42:8765'), findsOneWidget);
+    expect(seen?.hosts, ['192.0.2.42', '192.0.2.43']);
 
     await close(tester);
   });
@@ -123,30 +123,30 @@ void main() {
     final store = MemoryKnownBridgeStore(
       const KnownBridge(
         bridgeId: 'bridge-2',
-        hosts: ['192.168.1.50', '192.168.1.51'],
+        hosts: ['192.0.2.50', '192.0.2.51'],
         port: 8765,
         bleFallback: false,
       ),
     );
     final wifi = FakeTransport(
-      devices: const [FakeDevice(id: '192.168.1.50:8765', mtu: 4096)],
+      devices: const [FakeDevice(id: '192.0.2.50:8765', mtu: 4096)],
     );
     var usedComposite = false;
     await open(
       tester,
       discovery: () async => [
         WmrWsEndpoint(
-          host: '192.168.1.42',
+          host: '192.0.2.42',
           port: 8765,
           bridgeId: 'bridge-1',
           name: 'WMR Bridge One',
         ),
         WmrWsEndpoint(
-          host: '192.168.1.50',
+          host: '192.0.2.50',
           port: 8765,
           bridgeId: 'bridge-2',
           name: 'WMR Bridge Two',
-          candidateHosts: const ['192.168.1.51'],
+          candidateHosts: const ['192.0.2.51'],
         ),
       ],
       store: store,
@@ -159,7 +159,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('State: connected, streaming'), findsOneWidget);
-    expect(find.text('Endpoint: 192.168.1.50:8765'), findsOneWidget);
+    expect(find.text('Endpoint: 192.0.2.50:8765'), findsOneWidget);
     expect(usedComposite, isFalse);
     expect(store.saved?.bridgeId, 'bridge-2');
     expect(store.saved?.bleFallback, isFalse);
@@ -174,12 +174,12 @@ void main() {
     final store = MemoryKnownBridgeStore(
       const KnownBridge(
         bridgeId: 'bridge-3',
-        hosts: ['192.168.1.60', '192.168.1.61'],
+        hosts: ['192.0.2.60', '192.0.2.61'],
         port: 8765,
       ),
     );
     final wifi = FakeTransport(
-      devices: const [FakeDevice(id: '192.168.1.60:8765', mtu: 4096)],
+      devices: const [FakeDevice(id: '192.0.2.60:8765', mtu: 4096)],
     );
     await open(
       tester,
@@ -193,9 +193,9 @@ void main() {
     await tester.pump();
 
     expect(find.text('State: connected, streaming'), findsOneWidget);
-    expect(find.text('Endpoint: 192.168.1.60:8765'), findsOneWidget);
+    expect(find.text('Endpoint: 192.0.2.60:8765'), findsOneWidget);
     expect(seen?.bridgeId, 'bridge-3');
-    expect(seen?.hosts, ['192.168.1.60', '192.168.1.61']);
+    expect(seen?.hosts, ['192.0.2.60', '192.0.2.61']);
 
     await close(tester);
   });
@@ -207,13 +207,13 @@ void main() {
       tester,
       discovery: () async => [
         WmrWsEndpoint(
-          host: '192.168.1.42',
+          host: '192.0.2.42',
           port: 8765,
           bridgeId: 'bridge-1',
           name: 'WMR Bridge One',
         ),
         WmrWsEndpoint(
-          host: '192.168.1.50',
+          host: '192.0.2.50',
           port: 8765,
           bridgeId: 'bridge-2',
           name: 'WMR Bridge Two',
@@ -239,17 +239,17 @@ void main() {
     final store = MemoryKnownBridgeStore(
       const KnownBridge(
         bridgeId: 'bridge-4',
-        hosts: ['192.168.1.80'],
+        hosts: ['192.0.2.80'],
         port: 8765,
       ),
     );
     final wifi = FakeTransport(
-      devices: const [FakeDevice(id: '192.168.1.80:8765', mtu: 4096)],
+      devices: const [FakeDevice(id: '192.0.2.80:8765', mtu: 4096)],
     );
     await open(
       tester,
       discovery: () async => [
-        WmrWsEndpoint(host: '192.168.1.80', port: 8765, bridgeId: 'bridge-4'),
+        WmrWsEndpoint(host: '192.0.2.80', port: 8765, bridgeId: 'bridge-4'),
       ],
       store: store,
       wifi: wifi,
@@ -281,7 +281,7 @@ void main() {
     final store = MemoryKnownBridgeStore(
       const KnownBridge(
         bridgeId: 'bridge-5',
-        hosts: ['192.168.1.81'],
+        hosts: ['192.0.2.81'],
         port: 8765,
       ),
     );
@@ -303,7 +303,7 @@ void main() {
     final store = MemoryKnownBridgeStore(
       const KnownBridge(
         bridgeId: 'bridge-6',
-        hosts: ['192.168.1.82'],
+        hosts: ['192.0.2.82'],
         port: 8765,
       ),
     )..loadGate = gate;
@@ -311,7 +311,7 @@ void main() {
     await open(
       tester,
       discovery: () async => [
-        WmrWsEndpoint(host: '192.168.1.82', port: 8765, bridgeId: 'bridge-6'),
+        WmrWsEndpoint(host: '192.0.2.82', port: 8765, bridgeId: 'bridge-6'),
       ],
       store: store,
       onEndpoint: (_, _) => dials++,
@@ -344,7 +344,7 @@ void main() {
     final store = MemoryKnownBridgeStore(
       const KnownBridge(
         bridgeId: 'bridge-7',
-        hosts: ['192.168.1.83'],
+        hosts: ['192.0.2.83'],
         port: 8765,
       ),
     )..loadGate = gate;
@@ -352,7 +352,7 @@ void main() {
     await open(
       tester,
       discovery: () async => [
-        WmrWsEndpoint(host: '192.168.1.83', port: 8765, bridgeId: 'bridge-7'),
+        WmrWsEndpoint(host: '192.0.2.83', port: 8765, bridgeId: 'bridge-7'),
       ],
       store: store,
       onEndpoint: (_, _) => dials++,

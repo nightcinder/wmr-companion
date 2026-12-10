@@ -62,21 +62,32 @@ class FakePiServer {
   Future<void> get connected => _connected.future;
 
   void sendText(Map<String, Object?> message) {
-    final text = jsonEncode(message);
-    for (final client in _clients) {
-      client.add(text);
-    }
+    _broadcast(jsonEncode(message));
   }
 
   void sendTextJson(String text) {
-    for (final client in _clients) {
-      client.add(text);
-    }
+    _broadcast(text);
   }
 
   void sendBinary(List<int> bytes) {
-    for (final client in _clients) {
-      client.add(Uint8List.fromList(bytes));
+    _broadcast(Uint8List.fromList(bytes));
+  }
+
+  /// Writes [data] to every upgraded client that can still take it.
+  ///
+  /// A client may close while a frame it queued is still on its way: the tests
+  /// dispose a transport at tearDown, `dart:io` still reports the socket
+  /// `open`, and adding to it throws `Bad state: StreamSink is closed`. That is
+  /// a dead client, not a protocol error, so the frame is dropped and the
+  /// socket forgotten, as the daemon reaps a closed TCP connection.
+  void _broadcast(Object data) {
+    for (final client in List<WebSocket>.of(_clients)) {
+      if (client.readyState != WebSocket.open) continue;
+      try {
+        client.add(data);
+      } on StateError {
+        _clients.remove(client);
+      }
     }
   }
 

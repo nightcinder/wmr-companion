@@ -157,6 +157,31 @@ void main() {
     },
   );
 
+  test('a missing Android XR plugin maps to unavailable', () async {
+    final platform = _FakePlatform()
+      ..capabilityError = MissingPluginException(
+        'No implementation found for method capabilities',
+      );
+
+    await expectLater(
+      AndroidXrTrackingSource.create(enabled: true, platform: platform),
+      throwsA(
+        isA<TrackingException>()
+            .having(
+              (error) => error.kind,
+              'kind',
+              TrackingExceptionKind.unavailable,
+            )
+            .having((error) => error.stage, 'stage', isNull)
+            .having(
+              (error) => error.message,
+              'message',
+              contains('Android XR tracking plugin'),
+            ),
+      ),
+    );
+  });
+
   test('permission denial from the fixture maps to permissionDenied', () async {
     final fixture = _errorFixture('android_xr_permission_denied.json');
     final platform = _FakePlatform()

@@ -131,6 +131,56 @@ void main() {
   });
 
   test(
+    'a refused datagram write reports the same UDP pairing failure',
+    () async {
+      final receiver = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final port = receiver.port;
+      receiver.close();
+
+      // A refused write comes from the socket seam, so the failure mapping is
+      // checked without waiting for the kernel to answer the closed port. That
+      // answer is asynchronous; the real-socket test below covers it.
+      final writes = <Uint8List>[];
+      final transport = await DroidDeckXrUdpTransport.connect(
+        token: _token,
+        port: port,
+        write: (fd, payload, flags) {
+          writes.add(Uint8List.fromList(payload));
+          return -1;
+        },
+      );
+      addTearDown(transport.close);
+
+      final packet = _packet();
+      expect(transport.trySend(packet), isFalse);
+
+      await expectLater(
+        transport.send(packet),
+        throwsA(
+          isA<DroidDeckXrTransportException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('UDP pairing failed'),
+              contains('offset 32'),
+              contains('docs/GAMEPAD.md:128'),
+            ),
+          ),
+        ),
+      );
+
+      // The seam sees the stamped packet, not the caller's zeroed buffer.
+      expect(writes, hasLength(2));
+      expect(_tokenAt(writes[0]), _token);
+      expect(_tokenAt(writes[1]), _token);
+      expect(_tokenAt(packet), 0);
+    },
+  );
+
+  test(
     'a datagram after the listener closes reports a UDP pairing failure',
     () async {
       final receiver = await RawDatagramSocket.bind(
@@ -145,24 +195,37 @@ void main() {
       );
       addTearDown(transport.close);
 
-      // The first datagram is sent; the ICMP port-unreachable arrives after it,
-      // so the next send is the one that fails.
-      await transport.send(_packet());
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // A connected UDP socket learns that the listener is gone only from the
+      // ICMP port-unreachable that answers an earlier datagram, and the kernel
+      // decides when that error is set on the socket. It is not ready for the
+      // very next send: CI run 47872879906 accepted the second send here. So
+      // keep sending until the socket reports the failure, bounded so a
+      // regression fails the test instead of hanging it.
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      Object? failure;
+      while (failure == null && DateTime.now().isBefore(deadline)) {
+        try {
+          await transport.send(_packet());
+        } on DroidDeckXrTransportException catch (error) {
+          failure = error;
+        }
+        if (failure == null) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      }
 
-      await expectLater(
-        transport.send(_packet()),
-        throwsA(
-          isA<DroidDeckXrTransportException>().having(
-            (e) => e.message,
-            'message',
-            allOf(
-              contains('UDP pairing failed'),
-              contains('offset 32'),
-              contains('docs/GAMEPAD.md:128'),
-            ),
+      expect(
+        failure,
+        isA<DroidDeckXrTransportException>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('UDP pairing failed'),
+            contains('offset 32'),
+            contains('docs/GAMEPAD.md:128'),
           ),
         ),
+        reason: 'the kernel never reported the closed listener within 5 s',
       );
     },
   );

@@ -197,13 +197,13 @@ void main() {
 
     await tester.enterText(
       find.byKey(const Key('wifi-host')).first,
-      '10.0.0.7',
+      '203.0.113.7',
     );
     await tester.pump();
     expect(
       find.descendant(
         of: find.byKey(const Key('wifi-host')),
-        matching: find.text('10.0.0.7'),
+        matching: find.text('203.0.113.7'),
       ),
       findsNWidgets(2),
     );

@@ -199,13 +199,13 @@ void main() {
     (tester) async {
       final store = MemoryKnownBridgeStore();
       final endpoint = WmrWsEndpoint(
-        host: '192.168.1.42',
+        host: '192.0.2.42',
         port: 8765,
         bridgeId: 'bridge-1',
         name: 'LAN Bridge',
       );
       final wifi = FakeTransport(
-        devices: const [FakeDevice(id: '192.168.1.42:8765', mtu: 4096)],
+        devices: const [FakeDevice(id: '192.0.2.42:8765', mtu: 4096)],
       );
       await open(tester, wifi, store: store, discovery: () async => [endpoint]);
       await tester.runAsync(
@@ -220,9 +220,7 @@ void main() {
       );
       await tester.pump();
 
-      final connect = find.byKey(
-        const Key('wifi-lan-connect-192.168.1.42:8765'),
-      );
+      final connect = find.byKey(const Key('wifi-lan-connect-192.0.2.42:8765'));
       await tester.ensureVisible(connect);
       await tester.tap(connect);
       await tester.runAsync(
@@ -232,7 +230,7 @@ void main() {
 
       expect(find.text('State: connected, streaming'), findsOneWidget);
       expect(store.saved?.bridgeId, 'bridge-1');
-      expect(store.saved?.hosts, ['192.168.1.42']);
+      expect(store.saved?.hosts, ['192.0.2.42']);
       expect(store.saved?.port, 8765);
       expect(store.saved?.bleFallback, isTrue);
 

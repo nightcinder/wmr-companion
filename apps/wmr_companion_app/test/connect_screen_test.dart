@@ -7,17 +7,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wmr_ble/testing.dart';
 import 'package:wmr_ble/wmr_ble.dart';
+import 'package:wmr_companion/wmr_companion.dart' show CompositeBleTransport;
 import 'package:wmr_companion_app/services/app_release_checker.dart';
 import 'package:wmr_companion_app/services/bridge_token_store.dart';
 import 'package:wmr_companion_app/services/bridge_update_settings_store.dart';
+import 'package:wmr_companion_app/services/known_bridge_store.dart';
 import 'package:wmr_companion_app/ui/connect/connect_providers.dart';
 import 'package:wmr_companion_app/ui/connect/connect_screen.dart';
 import 'package:wmr_companion_app/ui/debug/stream_settings.dart';
+import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/ble/fake_transport.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
+import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_ws/wmr_ws.dart';
 
 import 'services/memory_secure_token_backend.dart';
+import 'ui/memory_known_bridge_store.dart';
 import 'ui/raw_mode_notifier.dart';
 
 void main() {
@@ -28,7 +33,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final wifi = FakeTransport(
-        devices: const [FakeDevice(id: '192.168.1.42:8765', mtu: 4096)],
+        devices: const [FakeDevice(id: '192.0.2.42:8765', mtu: 4096)],
       );
       var compositeBuilds = 0;
       WmrWsEndpoint? builtEndpoint;
@@ -45,11 +50,11 @@ void main() {
             lanDiscoveryProvider.overrideWithValue(
               () async => [
                 WmrWsEndpoint(
-                  host: '192.168.1.42',
+                  host: '192.0.2.42',
                   port: 8765,
                   bridgeId: 'pi-1',
                   name: 'LAN Bridge',
-                  candidateHosts: ['192.168.1.43'],
+                  candidateHosts: ['192.0.2.43'],
                 ),
               ],
             ),
@@ -87,9 +92,7 @@ void main() {
       await tester.ensureVisible(fallback);
       expect(tester.widget<CheckboxListTile>(fallback).value, isTrue);
 
-      final connect = find.byKey(
-        const Key('wifi-lan-connect-192.168.1.42:8765'),
-      );
+      final connect = find.byKey(const Key('wifi-lan-connect-192.0.2.42:8765'));
       await tester.ensureVisible(connect);
       await tester.tap(connect);
       await tester.runAsync(
@@ -100,9 +103,9 @@ void main() {
       expect(compositeBuilds, 1);
       // The discovered bridge's other interface reaches the transport, so a
       // failed primary host can fall back instead of the user losing the row.
-      expect(builtEndpoint?.hosts, ['192.168.1.42', '192.168.1.43']);
+      expect(builtEndpoint?.hosts, ['192.0.2.42', '192.0.2.43']);
       expect(find.text('State: connected, streaming'), findsOneWidget);
-      expect(find.text('Endpoint: 192.168.1.42:8765'), findsOneWidget);
+      expect(find.text('Endpoint: 192.0.2.42:8765'), findsOneWidget);
       expect(find.text('Active leg: TCP'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
@@ -910,6 +913,134 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets(
+    'surfaces refused BLE notifications on ConnectScreen from the handoff composite',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final adapter = FakeBleAdapter();
+      adapter.enableErrors[wmrBridgeBatchedCharUuid] =
+          const BleAdapterException(
+            'org.bluez.Error.NotSupported: StartNotify',
+          );
+      final ble = UniversalBleTransport(
+        adapter: adapter,
+        scanTimeout: const Duration(minutes: 5),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            realTransportProvider.overrideWithValue(ble),
+            launchAutoConnectEnabledProvider.overrideWithValue(false),
+            lanInterfaceProbeProvider.overrideWithValue(() async => false),
+            bridgeTokenStoreProvider.overrideWithValue(
+              BridgeTokenStore(MemorySecureTokenBackend()),
+            ),
+            knownBridgeStoreProvider.overrideWithValue(
+              MemoryKnownBridgeStore(),
+            ),
+          ],
+          child: const MaterialApp(home: ConnectScreen()),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.pump();
+      adapter.emitScanResult(
+        const BleScanResult(
+          deviceId: 'ble-pi-1',
+          name: 'WMR Bridge',
+          rssi: -45,
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Connect'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('refused BLE notifications'), findsOneWidget);
+      expect(find.textContaining('Connect over Wi-Fi'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'surfaces Wi-Fi token mismatch on ConnectScreen from the handoff composite',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final adapter = FakeBleAdapter();
+      final ble = UniversalBleTransport(
+        adapter: adapter,
+        scanTimeout: const Duration(minutes: 5),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            realTransportProvider.overrideWithValue(ble),
+            launchAutoConnectEnabledProvider.overrideWithValue(false),
+            lanInterfaceProbeProvider.overrideWithValue(() async => false),
+            bridgeTokenStoreProvider.overrideWithValue(
+              BridgeTokenStore(MemorySecureTokenBackend()),
+            ),
+            knownBridgeStoreProvider.overrideWithValue(
+              MemoryKnownBridgeStore(),
+            ),
+          ],
+          child: const MaterialApp(home: ConnectScreen()),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.pump();
+      adapter.emitScanResult(
+        const BleScanResult(
+          deviceId: 'ble-pi-1',
+          name: 'WMR Bridge',
+          rssi: -45,
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Connect'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      expect(find.text('State: connected, streaming'), findsOneWidget);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ConnectScreen)),
+      );
+      final composite =
+          container.read(bleHandoffTransportProvider) as CompositeBleTransport;
+      expect(composite.onTokenMismatch, isNotNull);
+      composite.onTokenMismatch!('pi-1');
+      await tester.pump();
+
+      expect(find.textContaining('Wi-Fi token mismatch'), findsOneWidget);
+      expect(find.textContaining('/etc/wmr-bridge/token'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
 }
 
 /// A release lookup for widget tests, with the pre-release flag derived the
@@ -985,12 +1116,12 @@ class _UpgradeableBridge extends RealDeviceController {
   RealDeviceState build() => RealDeviceState(
     status: BleLinkStatus(
       wifiConnected ? BleLinkPhase.ready : BleLinkPhase.connectionLost,
-      deviceId: '192.168.1.42:8765',
+      deviceId: '192.0.2.42:8765',
     ),
-    deviceId: '192.168.1.42:8765',
-    connectedDeviceIds: wifiConnected ? const {'192.168.1.42:8765'} : const {},
+    deviceId: '192.0.2.42:8765',
+    connectedDeviceIds: wifiConnected ? const {'192.0.2.42:8765'} : const {},
     activeTransport: BridgeTransportKind.wifi,
-    wifiDeviceId: '192.168.1.42:8765',
+    wifiDeviceId: '192.0.2.42:8765',
     protocol: wifiConnected
         ? const WmrProtocolVersion(
             features: WmrBridgeFeatures.none,
@@ -1015,7 +1146,7 @@ class _DisconnectedFallback extends RealDeviceController {
   @override
   RealDeviceState build() => const RealDeviceState(
     activeTransport: BridgeTransportKind.wifi,
-    wifiDeviceId: '192.168.1.42:8765',
+    wifiDeviceId: '192.0.2.42:8765',
     wifiFallback: true,
   );
 }

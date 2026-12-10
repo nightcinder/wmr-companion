@@ -52,8 +52,8 @@ Style Nick wants: short answers that lead with the result or the command; tables
 
 ## 3. Machines, sessions and environment gotchas
 
-- **Ixhel**: Nick's headless Windows box. From a cloud session it is reached through the linked device's Desktop Commander (PowerShell). It has adb (wireless, the Pixel; needs re-enabling after reboots) and `gh`. In that shell `adb` and `gh` are not on PATH: use `C:\Users\Nick\AppData\Local\Android\Sdk\platform-tools\adb.exe` and `C:\Program Files\GitHub CLI\gh.exe`, or refresh PATH from the registry per command (`$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`). Clones live in `C:\Users\Nick\source\repos\` (`wmr-companion` is the main one; `wmr-companion-ff12`, `wmr-apk*` look like leftovers, one folder was locked by a process).
-- **Install the app on the phone**: the current release is the signed unified APK on the latest `v*` tag, `gh release download <tag> -R nightcinder/wmr-companion -p 'wmr-companion-*-unified-arm64-v8a.apk'`. Release APKs share the project key and update in place; a phone that still holds a pre-0.3.3 debug or locally signed build needs `adb uninstall com.onyxlens.wmr_companion` once first, otherwise Android only says "Something went wrong" (`docs/RELEASE_SIGNING.md`). For a CI debug build, `gh run download <CI run id> -R nightcinder/wmr-companion -n wmr-companion-debug-apks -D <dir>`, then `adb uninstall com.onyxlens.wmr_companion.debug` (each CI debug APK is signed differently, and uninstalling clears app data), then `adb install <dir>\app-base-debug.apk` (or `app-unified-debug.apk`). Check the CI run is green and note its commit.
+- **Ixhel**: Nick's headless Windows box. From a cloud session it is reached through the linked device's Desktop Commander (PowerShell). It has adb (wireless, the Pixel; needs re-enabling after reboots) and `gh`. In that shell `adb` and `gh` are not on PATH: use `C:\Users\<user>\AppData\Local\Android\Sdk\platform-tools\adb.exe` and `C:\Program Files\GitHub CLI\gh.exe`, or refresh PATH from the registry per command (`$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`). Clones live in `C:\Users\<user>\source\repos\` (`wmr-companion` is the main one; `wmr-companion-ff12`, `wmr-apk*` look like leftovers, one folder was locked by a process).
+- **Install the app on the phone**: the current release is the signed unified APK on the latest `v*` tag, `gh release download <tag> -R nightcinder/wmr-companion -p 'wmr-companion-*-unified-arm64-v8a.apk'`. Release APKs share the project key and update in place; a phone that still holds a pre-0.3.3 debug or locally signed build needs `adb uninstall com.onyxlens.wmr_companion` once first, otherwise Android only says "Something went wrong" (`docs/RELEASE_SIGNING.md`). For a CI debug build, `gh run download <CI run id> -R nightcinder/wmr-companion -n wmr-companion-debug-apks -D <dir>`, then `adb uninstall com.onyxlens.wmr_companion.debug` (each CI debug APK is signed differently, and uninstalling clears app data), then `adb install --user 0 <dir>\app-base-debug.apk` (or `app-unified-debug.apk`; `--user 0` keeps it out of the work profile). Check the CI run is green and note its commit.
 - **Anya**: Nick's desktop with the full ESP-IDF setup, the ESP32 on COM5, the controllers and the phone. The old way to direct firmware work there was WMR_Bridge issue #3 ("Director", closed 2026-10-22; reopen it if a session on Anya is needed). Firmware changes are now written in project threads without a build there, so **any firmware PR needs Nick to build and flash it**. On Anya's ESP-IDF terminal never replace PATH; append only.
 - **Cloud container** (where project threads run): GitHub through the `mcp__github__*` tools or `gh` CLI; no Android SDK, so no APK builds there (CI builds them). Flutter for local format/analyze/test: download `flutter_linux_3.47.7-stable.tar.xz` (the CI version) from storage.googleapis.com, then `git config --global --add safe.directory <sdk>/flutter`.
 - PowerShell: a backtick inside a double-quoted string is an escape character; use single-quoted here-strings for text with backticks. Repo files may be CRLF; normalize before multi-line replacements. The `Edit` tool refuses `C:\...` paths. `git worktree remove` can fail with "Filename too long": robocopy /MIR from an empty folder, then delete. Check an agent's log before saying it is running (one died silently on a CLI session limit).
@@ -81,7 +81,7 @@ App (`apps/wmr_companion_app`; run these from that directory):
 - Build the unified debug APK: `tool/install_unity_export.sh unified path/to/unityLibrary.zip`, then `tool/build_flavor.sh unified --debug` (the export needs both vendor SDKs and owner-approved redistribution; see `apps/wmr_companion_app/android/unity/README.md`)
 - iOS config validation: `flutter build ios --config-only --no-codesign` (and in `example/`)
 
-Firmware (Anya, ESP-IDF PowerShell; ESP-IDF v6.1 at `C:\esp\v6.1\esp-idf`; BTstack tree `C:\Users\Nick\btstack-wmr`; `btstack-wmr\wmr_bridge` is a plain folder, not a git checkout):
+Firmware (Anya, ESP-IDF PowerShell; ESP-IDF v6.1 at `C:\esp\v6.1\esp-idf`; BTstack tree `C:\Users\<user>\btstack-wmr`; `btstack-wmr\wmr_bridge` is a plain folder, not a git checkout):
 
 ```powershell
 $h = "<firmware commit hash>"
@@ -90,9 +90,9 @@ if (Test-Path $clone) { Remove-Item $clone -Recurse -Force }
 git clone https://github.com/nightcinder/WMR_Bridge $clone
 git -C $clone checkout $h
 git -C $clone log --oneline -1
-robocopy $clone C:\Users\Nick\btstack-wmr\wmr_bridge /E /XD .git captures __pycache__ .github venv
-Copy-Item $clone\integration\main-CMakeLists.txt C:\Users\Nick\btstack-wmr\port\esp32\main\CMakeLists.txt -Force
-cd C:\Users\Nick\btstack-wmr\port\esp32
+robocopy $clone C:\Users\<user>\btstack-wmr\wmr_bridge /E /XD .git captures __pycache__ .github venv
+Copy-Item $clone\integration\main-CMakeLists.txt C:\Users\<user>\btstack-wmr\port\esp32\main\CMakeLists.txt -Force
+cd C:\Users\<user>\btstack-wmr\port\esp32
 $env:EXAMPLE = "wmr_bridge"        # without it the LE Counter example builds
 idf.py -B build-wmr-bridge build
 idf.py -B build-wmr-bridge -p COM5 -b 115200 flash monitor
@@ -104,11 +104,11 @@ Phone side: MTU 517 and High connection priority are needed every connection (th
 
 ## 5. State, as of this handoff
 
-Refreshed 2026-11-09. The "checked" column is strictly what Nick reported on hardware.
+Refreshed 2026-12-07. The "checked" column is strictly what the project owner reported on hardware.
 
 | Area | Built | Checked on hardware |
 |---|---|---|
-| Last documented release (`v0.3.19`, 2026-11-09) | Tag `v0.3.19` → `136be00`. `wmr-companion-0.3.19-unified-arm64-v8a.apk` (430,900,214 B, SHA-256 `4e1973aa006bf7e85282d917cdcee7f8c2082723f6b90b10878093ae72478e27`) carries one shared VITURE 0.9.0 + XREAL 3.1.0 Unity runtime selected at run time (pinned `unity-export-1.4`). v0.3.19 adds pure-Dart LAN discovery in `wmr_ws`, a `CompositeBleTransport` TCP-to-BLE fallback in `wmr_companion`, a native visionOS app scaffold, and CI scanning with CodeQL, OSV and MobSF. It removes the GATT latency probe. It keeps the Semgrep, gitleaks and Dependabot scans and the six-run pose-filter corpus, the 0.3.16 Android XR detection and vendor-player guard, the 0.3.15 six-run pose capture protocol, the 0.3.14 head-pose path and Bench screens, the 0.3.13 hand-only embedded VITURE UaaL and unexported Unity and vendor activities, automatic glasses detection on startup and the XREAL cold-start fix plus R8 keep rules. It is signed with the project key. App `0.3.19+24` (arm64 versionCode 2024). Dart packages `0.3.0` at this tag. `main` now carries `0.3.0`. It is paired with WMR_Bridge `v0.3.15`. | **No hardware run on VITURE or XREAL.** Vendor dispatch, tracking rates, stereo 3D rendering and permissions are unverified on those devices. The 0.3.15 and 0.3.16 builds ran on a Google Aura Android XR headset for pose-filter captures |
+| Last documented release (`v0.3.26`, 2026-11-16) | Tag `v0.3.26` → `dedc41d`. `wmr-companion-0.3.26-unified-arm64-v8a.apk` (431,284,283 B, SHA-256 `6bcc78c7d099e283aff3dc8b8cca6f69be541fe8ad76a8b167750a4a7139dfa9`) carries one shared VITURE 0.9.0 + XREAL 3.1.0 Unity runtime selected at run time (pinned `unity-export-1.4`). App `0.3.26+34` (arm64 versionCode 2034); the Dart packages are `0.3.0`. v0.3.26 makes the Wi-Fi transport detect a half-open TCP connection and fail the session over to BLE (ONY-1476). The 0.3.23 to 0.3.25 releases add pre-release bridge upgrades and a manual update check over Wi-Fi, secure storage for the Pi bridge token, background resume reconnects, and rejection of an FF14 batch larger than one notification. It keeps the 0.3.19 pure-Dart LAN discovery in `wmr_ws` and the `CompositeBleTransport` TCP-to-BLE fallback in `wmr_companion`, the native visionOS app scaffold, CI scanning with CodeQL, OSV and MobSF, the Semgrep, gitleaks and Dependabot scans, the six-run pose-filter corpus, the 0.3.16 Android XR detection and vendor-player guard, the 0.3.15 six-run pose capture protocol, the 0.3.14 head-pose path and Bench screens, the 0.3.13 hand-only embedded VITURE UaaL and unexported Unity and vendor activities, automatic glasses detection on startup and the XREAL cold-start fix plus R8 keep rules. It is signed with the project key. `main` carries `0.3.27+35`; the latest pre-release is `v0.3.27-rc.5` at `dd08090`, published 2026-11-30, with `wmr-companion-0.3.27-rc.5-unified-arm64-v8a.apk` (431,480,891 B, SHA-256 `1f310df27a6babef0a49f46ad4c648155922e37a4b7c828ee118d1c0164f0dd9`). The protocol docs are reconciled with WMR_Bridge `v0.3.27-rc.1` (`c7fa4ce`). | **No hardware run on VITURE or XREAL.** Vendor dispatch, tracking rates, stereo 3D rendering and permissions are unverified on those devices. Android XR runs exist: the 0.3.15 and 0.3.16 builds ran on a Google Aura Android XR headset, and the 0.3.27 build at `8ff1265` made the 2026-11-29 Android XR capture, all for pose-filter captures (`docs/runs/sheets/pose-filter.md`) |
 | Reusable Flutter library | Phases 1–4 merged on `main` (`packages/wmr_core` #39, `packages/wmr_companion` facade #41, `packages/wmr_ble` #42, `example/` host #43); phase 5 iOS example compile / run sheet (#44); phase 7 UI package merged (#45) | Android debug APK connects and streams on hardware (user-reported); the app drives its real connection through `ControllerService`. iOS device run not yet done |
 | iOS companion framework & probe | `packages/WMRCompanionKit` Swift framework, SwiftUI probe (`tool/ios_probe`), iOS 18 deployment target, macOS CI compile job (#37, #44) | Unit-tested and CI-compiled; **no iOS device run has happened** |
 | Multi-bridge support (PR #34) | Concurrent multi-bridge connections (e.g. Left and Right ESP32 bridges), merging notification streams into shared hand pipelines; Connect screen UI and Riverpod providers updated | Fake/unit tested; **not yet run on hardware** (needs second ESP32) |
@@ -312,8 +312,8 @@ Nick authorised the assistant to clean up on 2026-10-22; items below are what wa
 
 ### Leftovers on machines (check before removing)
 **Ixhel leftovers:**
-- `C:\Users\Nick\source\repos\wmr-companion-ff12`
-- `C:\Users\Nick\source\repos\wmr-apk*`
+- `C:\Users\<user>\source\repos\wmr-companion-ff12`
+- `C:\Users\<user>\source\repos\wmr-apk*`
 - `%TEMP%\wmr-key-test`
 - `%TEMP%\wmr-ff13`
 

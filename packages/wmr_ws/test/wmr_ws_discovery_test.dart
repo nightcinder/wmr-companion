@@ -325,13 +325,13 @@ void main() {
           bridgeId: 'pi-multi',
           instance: 'pi-eth0',
           metadataPort: 9322,
-          addresses: <String>['10.0.0.5', '10.0.0.7'],
+          addresses: <String>['203.0.113.5', '203.0.113.7'],
         ),
         _MdnsAdvertisement(
           bridgeId: 'pi-multi',
           instance: 'pi-wlan0',
           metadataPort: 9322,
-          addresses: <String>['10.0.0.6'],
+          addresses: <String>['203.0.113.6'],
         ),
       ],
     );
@@ -348,10 +348,17 @@ void main() {
     final endpoint = endpoints.single;
     expect(endpoint.bridgeId, 'pi-multi');
     expect(endpoint.port, 9322);
-    expect(endpoint.hosts, <String>['10.0.0.5', '10.0.0.7', '10.0.0.6']);
-    expect(endpoint.host, '10.0.0.5');
-    expect(endpoint.uri, Uri.parse('ws://10.0.0.5:9322/wmr'));
-    expect(endpoint.uriFor('10.0.0.6'), Uri.parse('ws://10.0.0.6:9322/wmr'));
+    expect(endpoint.hosts, <String>[
+      '203.0.113.5',
+      '203.0.113.7',
+      '203.0.113.6',
+    ]);
+    expect(endpoint.host, '203.0.113.5');
+    expect(endpoint.uri, Uri.parse('ws://203.0.113.5:9322/wmr'));
+    expect(
+      endpoint.uriFor('203.0.113.6'),
+      Uri.parse('ws://203.0.113.6:9322/wmr'),
+    );
   });
 
   test('scan merges static, UDP and mDNS endpoints', () async {

@@ -5,7 +5,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
 ## Architecture rules
 - The repo is structured as federated packages (`packages/wmr_core`, `packages/wmr_companion` facade, `packages/wmr_ble`, `packages/wmr_ws`, `packages/wmr_fusion`, `packages/wmr_companion_ui`, `packages/wmr_companion_hid_android`, `packages/wmr_tracking`, `packages/wmr_tracking_dispatch`, `packages/wmr_tracking_android_xr`, `packages/wmr_tracking_viture`, `packages/wmr_tracking_xreal`, `packages/wmr_tracking_unity`, `packages/WMRCompanionKit`, `apps/wmr_visionos_app`, `example/`). The app under `apps/wmr_companion_app` (`wmr_companion_app`) is the reference consumer driving its real connection through the facade or ControllerService.
 - Layers: UI -> Riverpod state -> `WmrCompanion` facade (`packages/wmr_companion`) -> `ControllerService` (`packages/wmr_core`) -> (protocol parsers in `packages/wmr_core` + `BleTransport`).
-- `BleTransport` is an abstract interface living in `packages/wmr_core`. Implementations: `UniversalBleTransport` in `packages/wmr_ble` (default on Android/iOS for BLE), `WmrWsTransport` in `packages/wmr_ws` (WebSocket transport for Linux/Pi Wi-Fi daemon; host-tested/loopback-only), `WmrWsDiscovery` for LAN discovery of Pi bridges, `CompositeBleTransport` in `packages/wmr_companion` (opt-in TCP-first with BLE GATT fallback), `FakeTransport` in `packages/wmr_companion/testing.dart` (tests/UI dev), and native CoreBluetooth via `packages/WMRCompanionKit` (iOS). `BleTransport` is GATT-shaped, but its name is settled for 0.1.0: the owner decided to keep it (it wraps third-party libraries). Keep it swappable.
+- `BleTransport` is an abstract interface living in `packages/wmr_core`. Implementations: `UniversalBleTransport` in `packages/wmr_ble` (default on Android/iOS for BLE), `WmrWsTransport` in `packages/wmr_ws` (WebSocket transport for Linux/Pi Wi-Fi daemon; host-tested/loopback-only), `WmrWsDiscovery` for LAN discovery of Pi bridges, `CompositeBleTransport` in `packages/wmr_companion` (opt-in TCP-first with BLE GATT fallback), `FakeTransport` in `packages/wmr_companion/testing.dart` (tests/UI dev), and native CoreBluetooth via `packages/WMRCompanionKit` (iOS). `BleTransport` is GATT-shaped, but its name is settled for 0.1.0: the maintainer decided to keep it (it wraps third-party libraries). Keep it swappable.
 - Protocol parser is pure Dart in `packages/wmr_core` (no Flutter, Riverpod, or plugin imports; enforced by `packages/wmr_core/test/export_boundary_test.dart`) and unit tested with golden byte arrays.
 - Timestamp notifications with a monotonic `Stopwatch` at the transport boundary (`wmr_ble`).
 - Never compare ESP32 timestamps with the phone clock; use inter-arrival deltas and sequence numbers. For FF12/FF14, the time step comes from `device_ticks` (100 ns), not from arrival time.
@@ -22,7 +22,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
   - `dart format --output=none --set-exit-if-changed <dirs>` from the repo root (CI's exact dir list is in the `build-static` job; `apps/wmr_companion_app` is formatted only under `lib` and `test`)
   - `flutter analyze`
   - `flutter test`
-  - `flutter run --flavor base -d <device>` (BLE needs a physical phone; emulators do not work)
+  - `flutter run --flavor base -d <device> --device-user 0` (BLE needs a physical phone; emulators do not work; `--device-user 0` keeps it out of the work profile)
   - `tool/build_flavor.sh base` (flavors: `base`, `unified`; only unified ships)
 - Per-package:
   - `packages/wmr_core`: `dart test` (also `dart pub get`, `dart analyze`)
@@ -39,7 +39,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
   - `packages/wmr_tracking_xreal`: `flutter test` (also `flutter pub get`, `flutter analyze`)
   - `packages/WMRCompanionKit`: `swift test`
   - `apps/wmr_visionos_app`: `swift build && swift test`
-  - `packages/wmr_tracking_unity`: `packages/wmr_tracking_unity/tool/test_dispatch.sh` (needs .NET 8 SDK; runs the vendor-copy `--check`, stub compiles, dispatch and loader-gate tests; no Unity install). Unity export itself (`-executeMethod ...WmrTrackingUnityExport.Export`) needs Unity 6000.0.27f1 and the vendor SDKs: owner-run only.
+  - `packages/wmr_tracking_unity`: `packages/wmr_tracking_unity/tool/test_dispatch.sh` (needs .NET 8 SDK; runs the vendor-copy `--check`, stub compiles, dispatch and loader-gate tests; no Unity install). Unity export itself (`-executeMethod ...WmrTrackingUnityExport.Export`) needs Unity 6000.0.27f1 and the vendor SDKs: maintainer-run only.
   - `packages/wmr_tracking`: also `dart run tool/xr_contract_harness.dart`, `dart run tool/gate7_clock_replay.dart --fixture tool/fixtures/gate7/stable_offset.json`, `dart run tool/gate8_fallback_quality.dart`
 - Repo root, as CI runs them:
   - `./tool/fresh_app_check.sh`
@@ -55,8 +55,8 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
 
 ## Done gate (before opening a PR)
 - Run `dart format` check, `flutter analyze` (app) and the test suite of every package you touched; CI runs all of them plus `betterleaks` and `semgrep`. Docs-only changes skip the Flutter build jobs.
-- Say which commands you ran and which you did not. Heavy jobs (full Gradle APK, iOS, Unity export) are CI or owner-run.
-- PRs get an automated review (Arthur / Paperclip bot). It blocks unless rated 5/5; answer every finding that asks for a change with a fix commit.
+- Say which commands you ran and which you did not. Heavy jobs (full Gradle APK, iOS, Unity export) are CI or maintainer-run.
+- PRs get an automated review. It blocks unless rated 5/5; answer every finding that asks for a change with a fix commit.
 
 ## Gotchas (recurring review findings)
 - Citing code in docs or run sheets (`file.dart:84-85`): re-check line numbers against the final head. Stale `file:line` refs and counts ("two intervals", "Gates 2, 7, 8") that disagree with the table beside them are the most common finding.
@@ -64,12 +64,12 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
 - Timeline and timestamp state is per attempt: reset every field at the start of a new connect or dial episode, and do not stamp disconnect for a dial that never started. Use `link_timeline.episode_last_tcp_record_us` for the current outage, not the live top-level value.
 - Tests that override timeouts or budgets (`tcpProbeBudget`, `bootDarkRoute`) must not back claims about production defaults.
 - Per-candidate caps must not shrink a lone candidate's budget.
-- Before installing a new debug APK on a device, uninstall `com.onyxlens.wmr_companion.debug` first (`adb install -r` keeps stale app data).
+- Before installing a new debug APK on a device, uninstall `com.onyxlens.wmr_companion.debug` first (`adb install -r` keeps stale app data). On the phone, install with `adb install --user 0` so the app lands only in the personal profile, not the work profile.
 
 ## Conventions
 - Tests must be hardware-free (use `FakeTransport`).
 - Small commits, one milestone per PR; squash merges.
-- Nothing is described as verified on hardware unless the project owner reported the result; mark such results "user-reported".
+- Nothing is described as verified on hardware unless the maintainer reported the result; mark such results "user-reported".
 - Windows host: do not spend effort on Windows-only test problems (CRLF fixtures); CI on Linux is the reference.
 - Commit messages end with the Co-Authored-By and Claude-Session lines given by the session.
 - Keep `docs/STATUS.md` current when a milestone, hardware result or open problem changes.
@@ -82,11 +82,11 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
 ## Don'ts
 - Do not change the GATT protocol or UUIDs without asking.
 - Do not import Flutter, Riverpod or plugins into `wmr_core`.
-- Do not claim hardware verification the owner did not report.
+- Do not claim hardware verification the maintainer did not report.
 - Do not edit the vendor Runtime copies under `packages/wmr_tracking_unity/unity/Assets/WmrTrackingViture|Xreal`.
 
 ## Code intelligence
 - Exact per-session server (verified 2026-11-30): `/snap/bin/dart mcp-server` from the repo root (Dart 3.13.7; the first run bundles `dart_mcp_server`), then its `lsp` tool with `hover` (uri, zero-based line and column) or `resolveWorkspaceSymbol`. Caveat: the tool has no `definition` command, so resolve a name with `resolveWorkspaceSymbol` and open the returned range; run `flutter pub get` once first so the analyzer has package configs.
 - Dead code and unused imports: `dart analyze --fatal-infos` per package. Dependencies: `flutter pub deps --style=compact`, `dart pub outdated`. Add no new linter stack.
-- Symbol navigation across the federated packages: use the analyzer first (`dart analyze`, IDE-style references). If a language server is needed, start one per session (Serena over the Dart language server, or `dart mcp-server`) and stop it when done; never leave a daemon running and never run two language servers at once (they overloaded the liesa build host).
+- Symbol navigation across the federated packages: use the analyzer first (`dart analyze`, IDE-style references). If a language server is needed, start one per session (Serena over the Dart language server, or `dart mcp-server`) and stop it when done; never leave a daemon running and never run two language servers at once (they overloaded a shared build host).
 - ast-grep does not match Dart code (checked 2026-11-27); do not use it here.

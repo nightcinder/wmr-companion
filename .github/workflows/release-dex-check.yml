@@ -168,11 +168,10 @@ jobs:
       # self-hosted runner, pinned by size and digest. Failing here beats
       # publishing another APK that cannot run the bench.
       - name: Stage the VITURE C SDK
-        env:
-          VITURE_SDK_DIR: /home/liesa/.local/share/viture-sdk/2.4.1
         run: |
           set -euo pipefail
-          src="$VITURE_SDK_DIR/libglasses.so"
+          viture_sdk_dir="${VITURE_SDK_DIR:-$HOME/.local/share/viture-sdk/2.4.1}"
+          src="$viture_sdk_dir/libglasses.so"
           if [ ! -f "$src" ]; then
             echo "::error::$src is missing; stage VITURE XR Glasses SDK for Android 2.4.1 on the runner."
             exit 1

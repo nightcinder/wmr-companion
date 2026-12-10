@@ -1249,7 +1249,7 @@ void main() {
         const bridgeId = 'pi-1';
         const bleDeviceId = 'ble-pi-1';
         final endpoint = WmrWsEndpoint(
-          host: '192.168.1.42',
+          host: '192.0.2.42',
           port: 8765,
           bridgeId: bridgeId,
         );
@@ -1262,7 +1262,7 @@ void main() {
                 'bridge_id': bridgeId,
                 'name': 'WMR Bridge',
                 'version': '0.2.4',
-                'hosts': ['192.168.1.42'],
+                'hosts': ['192.0.2.42'],
                 'port': 8765,
                 'path': '/wmr',
                 'authRequired': false,
@@ -1436,7 +1436,7 @@ void main() {
       const bridgeId = 'pi-1';
       const bleDeviceId = 'ble-pi-1';
       final endpoint = WmrWsEndpoint(
-        host: '192.168.1.42',
+        host: '192.0.2.42',
         port: 8765,
         bridgeId: bridgeId,
       );
@@ -1453,7 +1453,7 @@ void main() {
               'bridge_id': bridgeId,
               'name': 'WMR Bridge',
               'version': '0.2.4',
-              'hosts': ['192.168.1.42'],
+              'hosts': ['192.0.2.42'],
               'port': 8765,
               'path': '/wmr',
               'authRequired': false,
@@ -1630,9 +1630,9 @@ void main() {
     test('radio-off during TCP->BLE failover records bridge and redials on power-on (BLE handoff composite)', () async {
       const bridgeId = 'pi-1';
       const bleDeviceId = fakeBridgeDeviceId;
-      const lanDeviceId = '192.168.1.42:8765';
+      const lanDeviceId = '192.0.2.42:8765';
       final endpoint = WmrWsEndpoint(
-        host: '192.168.1.42',
+        host: '192.0.2.42',
         port: 8765,
         bridgeId: bridgeId,
       );
@@ -1642,7 +1642,7 @@ void main() {
       final tcp = _SwitchableTcp(tcpInner, endpoint: endpoint);
       final endpointAdapter = _EndpointAdapter(
         bridgeId: bridgeId,
-        hosts: const ['192.168.1.42'],
+        hosts: const ['192.0.2.42'],
       );
       final bleTransport = UniversalBleTransport(
         adapter: endpointAdapter,
@@ -1772,7 +1772,7 @@ void main() {
     test('T9: healthy TCP with inactive BLE survives radio-off/on with zero GATT dials through 15 s', () async {
       const bridgeId = 'pi-1';
       final endpoint = WmrWsEndpoint(
-        host: '192.168.1.42',
+        host: '192.0.2.42',
         port: 8765,
         bridgeId: bridgeId,
       );
@@ -1789,7 +1789,7 @@ void main() {
               'bridge_id': bridgeId,
               'name': 'WMR Bridge',
               'version': '0.2.4',
-              'hosts': ['192.168.1.42'],
+              'hosts': ['192.0.2.42'],
               'port': 8765,
               'path': '/wmr',
               'authRequired': false,
@@ -1915,7 +1915,7 @@ void main() {
       const bridgeId = 'pi-1';
       const bleDeviceId = 'ble-pi-1';
       final endpoint = WmrWsEndpoint(
-        host: '192.168.1.42',
+        host: '192.0.2.42',
         port: 8765,
         bridgeId: bridgeId,
       );
@@ -1932,7 +1932,7 @@ void main() {
               'bridge_id': bridgeId,
               'name': 'WMR Bridge',
               'version': '0.2.4',
-              'hosts': ['192.168.1.42'],
+              'hosts': ['192.0.2.42'],
               'port': 8765,
               'path': '/wmr',
               'authRequired': false,
@@ -2053,7 +2053,7 @@ void main() {
       const bridgeId = 'pi-1';
       const bleDeviceId = 'ble-pi-1';
       final endpoint = WmrWsEndpoint(
-        host: '192.168.1.42',
+        host: '192.0.2.42',
         port: 8765,
         bridgeId: bridgeId,
       );
@@ -2066,7 +2066,7 @@ void main() {
               'bridge_id': bridgeId,
               'name': 'WMR Bridge',
               'version': '0.2.4',
-              'hosts': ['192.168.1.42'],
+              'hosts': ['192.0.2.42'],
               'port': 8765,
               'path': '/wmr',
               'authRequired': false,
@@ -2178,7 +2178,7 @@ void main() {
         const bridgeId = 'pi-1';
         const bleDeviceId = 'ble-pi-1';
         final endpoint = WmrWsEndpoint(
-          host: '192.168.1.42',
+          host: '192.0.2.42',
           port: 8765,
           bridgeId: bridgeId,
         );
@@ -2191,7 +2191,7 @@ void main() {
                 'bridge_id': bridgeId,
                 'name': 'WMR Bridge',
                 'version': '0.2.4',
-                'hosts': ['192.168.1.42'],
+                'hosts': ['192.0.2.42'],
                 'port': 8765,
                 'path': '/wmr',
                 'authRequired': false,

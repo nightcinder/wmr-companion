@@ -267,7 +267,7 @@ void main() {
         'bridge_id': bridgeId,
         'name': 'WMR Bridge',
         'version': '0.3.27',
-        'hosts': ['192.168.1.50'],
+        'hosts': ['192.0.2.50'],
         'port': 8765,
         'path': '/wmr',
         'authRequired': false,
@@ -359,7 +359,7 @@ void main() {
 
     final ctrl = container.read(realDeviceProvider.notifier);
     await ctrl.connectWifi(
-      host: '192.168.1.50',
+      host: '192.0.2.50',
       port: 8765,
       token: 'secret-tok',
       rememberToken: true,
@@ -409,7 +409,7 @@ void main() {
     addTearDown(container.dispose);
 
     final ctrl = container.read(realDeviceProvider.notifier);
-    await ctrl.connectWifi(host: '192.168.1.50', port: 8765, bleFallback: true);
+    await ctrl.connectWifi(host: '192.0.2.50', port: 8765, bleFallback: true);
 
     await _waitFor(
       () =>
@@ -494,7 +494,7 @@ void main() {
     addTearDown(container.dispose);
 
     final ctrl = container.read(realDeviceProvider.notifier);
-    await ctrl.connectWifi(host: '192.168.1.50', port: 8765, bleFallback: true);
+    await ctrl.connectWifi(host: '192.0.2.50', port: 8765, bleFallback: true);
 
     await _waitFor(
       () =>
@@ -540,7 +540,7 @@ void main() {
     addTearDown(container.dispose);
 
     final ctrl = container.read(realDeviceProvider.notifier);
-    await ctrl.connectWifi(host: '192.168.1.50', port: 8765, bleFallback: true);
+    await ctrl.connectWifi(host: '192.0.2.50', port: 8765, bleFallback: true);
 
     // Wait for 3 scanTimeout cycles within the same 30 s window.
     await _waitFor(
@@ -579,7 +579,7 @@ void main() {
 
     final ctrl = container.read(realDeviceProvider.notifier);
     unawaited(
-      ctrl.connectWifi(host: '192.168.1.50', port: 8765, bleFallback: true),
+      ctrl.connectWifi(host: '192.0.2.50', port: 8765, bleFallback: true),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));

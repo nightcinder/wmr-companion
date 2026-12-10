@@ -104,6 +104,12 @@ class CompositeBleTransport implements BleTransport {
     this.lanAvailable,
     this.disposeBle = true,
     this.onTokenLearned,
+    this.onTokenInvalidated,
+    this.onTokenMismatch,
+    this.onNotifyUnsupported,
+    this.authRetryBackoff = const Duration(seconds: 4),
+    this.authRetryBackoffMax = const Duration(seconds: 60),
+    this.authMaxAttempts = 5,
   }) : clock = tcp.clock;
 
   /// Primary WebSocket transport.
@@ -249,6 +255,31 @@ class CompositeBleTransport implements BleTransport {
     String token,
   )?
   onTokenLearned;
+
+  /// Called with the `bridge_id` when a Wi-Fi dial was refused with
+  /// `auth_failed` / close 4401, so the host drops the token it cached for
+  /// that bridge. Exceptions are swallowed.
+  final void Function(String bridgeId, List<String> hosts)? onTokenInvalidated;
+
+  /// Called once with the `bridge_id` when [authMaxAttempts] Wi-Fi dials in a
+  /// row were refused and BLE FF13 supplied no newer token: the host should
+  /// prompt the user (token mismatch). Wi-Fi upgrade stops until a new BLE
+  /// session or a landed dial resets it. Exceptions are swallowed.
+  final void Function(String bridgeId)? onTokenMismatch;
+
+  /// Called when the bridge refuses notifications on a characteristic
+  /// (`org.bluez.Error.NotSupported`, a Pi in provisioning-only BLE mode).
+  /// The subscription is not retried and no stream error is raised.
+  final void Function(String deviceId, String characteristicUuid)?
+  onNotifyUnsupported;
+
+  /// First wait after an auth-refused Wi-Fi dial; it doubles per refusal up
+  /// to [authRetryBackoffMax].
+  final Duration authRetryBackoff;
+  final Duration authRetryBackoffMax;
+
+  /// Consecutive auth refusals after which Wi-Fi upgrade stops.
+  final int authMaxAttempts;
 
   final Map<String, _Route> _routes = {};
   final StreamController<String> _tcpReceipts = StreamController.broadcast();
@@ -835,6 +866,8 @@ class CompositeBleTransport implements BleTransport {
       onFirstTcpRecord: () {
         if (!_disposed && !_tcpReceipts.isClosed) _tcpReceipts.add(deviceId);
       },
+      notifyUnsupported: (id, characteristic) =>
+          onNotifyUnsupported?.call(id, characteristic),
     ),
   );
 
@@ -949,7 +982,12 @@ class CompositeBleTransport implements BleTransport {
           }
         }
       } catch (error) {
-        lastError = error;
+        // An auth refusal outranks a later candidate's timeout: it is the
+        // one the caller must not blindly retry.
+        if (lastError is! WmrWsAuthException ||
+            lastError.failure == WmrWsAuthFailure.timeout) {
+          lastError = error;
+        }
       }
     }
     throw lastError ?? StateError('No TCP endpoint answered');
@@ -1671,6 +1709,11 @@ class CompositeBleTransport implements BleTransport {
       route.timeline.onUpgradeOutcome('no_candidate', candidates: 0);
       return;
     }
+    // A bridge that refused our token is not redialled blindly: wait out the
+    // back-off, and stop once the cap says the token is simply wrong.
+    if (route.tokenMismatch) return;
+    final backoffUntil = route.authBackoffUntilUs;
+    if (backoffUntil != null && clock.nowUs < backoffUntil) return;
     route.upgrading = true;
     final candidates = route.tcpCandidates.length;
     var landed = false;
@@ -1718,6 +1761,12 @@ class CompositeBleTransport implements BleTransport {
       await _activateTcp(route, id);
       outcome = 'landed';
       landed = true;
+      route.resetAuthBackoff();
+    } on WmrWsAuthException catch (error) {
+      if (error.failure != WmrWsAuthFailure.timeout) {
+        outcome = 'auth_failed';
+        await _onUpgradeAuthRefused(route);
+      }
     } catch (_) {
       // Stay on BLE; the re-arm below paces the next attempt.
     } finally {
@@ -1747,6 +1796,7 @@ class CompositeBleTransport implements BleTransport {
       return;
     }
     if (route.active != _Lane.ble) return;
+    if (route.authFailures > 0) return;
     if (upgradeInterval <= Duration.zero) return;
     if (upgradeRetryDelay <= Duration.zero) return;
     final until = route.fastRetryUntilUs;
@@ -1832,10 +1882,13 @@ class CompositeBleTransport implements BleTransport {
     if (bleId == null) return;
     _rememberBridge(route, endpoint.bridgeId);
 
+    route.resetAuthBackoff();
+    route.learnedEndpoint = endpoint;
     String? token;
     if (endpoint.authRequired) {
       token = await _readBleToken(bleId);
       if (token == null) return;
+      route.lastToken = token;
       final learned = onTokenLearned;
       if (learned != null && endpoint.bridgeId.trim().isNotEmpty) {
         try {
@@ -1845,6 +1898,18 @@ class CompositeBleTransport implements BleTransport {
         }
       }
     }
+    _registerLanCandidates(route, endpoint, token);
+    // The link is about to become active on BLE; retry TCP as soon as it does
+    // rather than waiting for the first periodic tick.
+    route.upgradeNow = true;
+    _startUpgrade(route);
+  }
+
+  void _registerLanCandidates(
+    _Route route,
+    _LanEndpoint endpoint,
+    String? token,
+  ) {
     for (final host in endpoint.hosts) {
       final candidate = WmrWsEndpoint(
         host: host,
@@ -1857,10 +1922,54 @@ class CompositeBleTransport implements BleTransport {
       tcp.registerEndpoint(candidate);
       route.tcpCandidates.add(candidate.resolvedDeviceId);
     }
-    // The link is about to become active on BLE; retry TCP as soon as it does
-    // rather than waiting for the first periodic tick.
-    route.upgradeNow = true;
-    _startUpgrade(route);
+  }
+
+  /// A Wi-Fi upgrade dial was refused with `auth_failed` / 4401. Drop the
+  /// cached token, re-read FF13 over BLE (the link is on BLE here), and
+  /// retry at once only when it supplied a different token; otherwise back
+  /// off exponentially and, past [authMaxAttempts], flag a token mismatch.
+  Future<void> _onUpgradeAuthRefused(_Route route) async {
+    route.authFailures++;
+    final bridgeId = route.bridgeId ?? route.learnedEndpoint?.bridgeId;
+    if (bridgeId != null && bridgeId.isNotEmpty) {
+      try {
+        onTokenInvalidated?.call(
+          bridgeId,
+          route.learnedEndpoint?.hosts ?? const <String>[],
+        );
+      } catch (_) {}
+    }
+    final endpoint = route.learnedEndpoint;
+    final bleId = route.bleDeviceId;
+    if (endpoint != null && bleId != null && route.active == _Lane.ble) {
+      final fresh = await _readBleToken(bleId);
+      if (fresh != null && fresh != route.lastToken) {
+        route.lastToken = fresh;
+        _registerLanCandidates(route, endpoint, fresh);
+        final learned = onTokenLearned;
+        if (learned != null && endpoint.bridgeId.trim().isNotEmpty) {
+          try {
+            learned(endpoint.bridgeId, endpoint.hosts, endpoint.port, fresh);
+          } catch (_) {}
+        }
+        if (route.authFailures < authMaxAttempts) {
+          route.authBackoffUntilUs = null;
+          return;
+        }
+      }
+    }
+    if (route.authFailures >= authMaxAttempts) {
+      route.tokenMismatch = true;
+      if (bridgeId != null && bridgeId.isNotEmpty) {
+        try {
+          onTokenMismatch?.call(bridgeId);
+        } catch (_) {}
+      }
+      return;
+    }
+    var wait = authRetryBackoff * (1 << (route.authFailures - 1));
+    if (wait > authRetryBackoffMax) wait = authRetryBackoffMax;
+    route.authBackoffUntilUs = clock.nowUs + wait.inMicroseconds;
   }
 
   Future<String?> _readBleToken(String bleId) async {
@@ -1994,7 +2103,11 @@ class _Route {
     this.ble,
     this.clock, {
     void Function()? onFirstTcpRecord,
+    this.notifyUnsupported,
   }) : timeline = LinkTimelineRecorder(onFirstTcpRecord: onFirstTcpRecord);
+
+  final void Function(String deviceId, String characteristicUuid)?
+  notifyUnsupported;
 
   final String deviceId;
   final WmrWsTransport tcp;
@@ -2051,6 +2164,20 @@ class _Route {
   String? tcpStateId;
   String? bleStateId;
   Timer? upgradeTimer;
+
+  /// Consecutive Wi-Fi dials refused with `auth_failed` / 4401, and the
+  /// back-off state they drive. See [CompositeBleTransport.authMaxAttempts].
+  int authFailures = 0;
+  int? authBackoffUntilUs;
+  bool tokenMismatch = false;
+  String? lastToken;
+  _LanEndpoint? learnedEndpoint;
+
+  void resetAuthBackoff() {
+    authFailures = 0;
+    authBackoffUntilUs = null;
+    tokenMismatch = false;
+  }
 
   /// The pending fast re-arm of the next upgrade attempt, armed when a dial
   /// fails inside the post-failover window. One at a time; [_stopUpgrade]
@@ -2256,6 +2383,10 @@ class _Channel {
               );
             },
             onError: (Object error, StackTrace stackTrace) {
+              if (_isNotSupported(error)) {
+                _reportUnsupported(deviceId);
+                return;
+              }
               if (!_controller.isClosed) {
                 _controller.addError(error, stackTrace);
               }
@@ -2268,8 +2399,23 @@ class _Channel {
         route.addBleRef(serviceUuid, characteristicUuid);
       }
     } catch (error, stackTrace) {
+      if (_isNotSupported(error)) {
+        _reportUnsupported(deviceId);
+        return;
+      }
       if (!_controller.isClosed) _controller.addError(error, stackTrace);
     }
+  }
+
+  static bool _isNotSupported(Object error) =>
+      error.toString().contains('org.bluez.Error.NotSupported');
+
+  /// A provisioning-only Pi refuses StartNotify on FF11/FF12/FF14. That is a
+  /// capability, not a fault: report it once and leave the channel idle.
+  void _reportUnsupported(String deviceId) {
+    try {
+      route.notifyUnsupported?.call(deviceId, characteristicUuid);
+    } catch (_) {}
   }
 
   Future<void> detach() async {

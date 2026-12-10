@@ -76,6 +76,19 @@ final class _SockAddrIn extends Struct {
   external Array<Uint8> sinZero;
 }
 
+/// Writes one stamped datagram to the connected socket and returns the bytes
+/// the kernel accepted, or a negative value when the write failed.
+///
+/// Production code uses the libc `send` bound to the socket's file descriptor.
+/// Tests inject this seam to force a refused write without waiting for the
+/// kernel to deliver an ICMP port-unreachable, whose timing is not under the
+/// test's control.
+typedef DroidDeckXrUdpWrite = int Function(
+  int fd,
+  Uint8List payload,
+  int flags,
+);
+
 /// Loopback UDP fallback on `127.0.0.1:29842`.
 ///
 /// The socket is connected to that address so the kernel reports a missing
@@ -84,20 +97,23 @@ final class _SockAddrIn extends Struct {
 /// the caller encodes it, so input and claim packets are treated alike and the
 /// shared encoder keeps writing zero on the socket path.
 class DroidDeckXrUdpTransport implements DroidDeckXrNonBlockingTransport {
-  DroidDeckXrUdpTransport._(this._fd, this._libc, this.token);
+  DroidDeckXrUdpTransport._(this._fd, this._libc, this.token, this._write);
 
   final int _fd;
   final _Libc _libc;
   final int token;
+  final DroidDeckXrUdpWrite _write;
   bool _closed = false;
 
   /// Opens a connected UDP socket to DroidDeck's loopback fallback.
   ///
   /// [port] is injectable so tests can bind an ephemeral receiver; production
-  /// callers keep [DroidDeckXrProtocol.udpPort].
+  /// callers keep [DroidDeckXrProtocol.udpPort]. [write] is a test seam for the
+  /// datagram write; it defaults to libc `send` on the opened socket.
   static Future<DroidDeckXrUdpTransport> connect({
     required int token,
     int port = DroidDeckXrProtocol.udpPort,
+    DroidDeckXrUdpWrite? write,
   }) async {
     if (!Platform.isAndroid && !Platform.isLinux) {
       throw const DroidDeckXrTransportException(
@@ -125,7 +141,12 @@ class DroidDeckXrUdpTransport implements DroidDeckXrNonBlockingTransport {
           'cannot connect to DroidDeck UDP 127.0.0.1:$port',
         );
       }
-      return DroidDeckXrUdpTransport._(fd, libc, token);
+      return DroidDeckXrUdpTransport._(
+        fd,
+        libc,
+        token,
+        write ?? _libcWriter(libc),
+      );
     } finally {
       libc.free(address.cast());
     }
@@ -148,19 +169,13 @@ class DroidDeckXrUdpTransport implements DroidDeckXrNonBlockingTransport {
   Future<void> send(Uint8List packet) async {
     if (_closed) throw const DroidDeckXrTransportException('transport closed');
     final stamped = _stamped(packet);
-    final buffer = _libc.malloc(stamped.length).cast<Uint8>();
-    try {
-      buffer.asTypedList(stamped.length).setAll(0, stamped);
-      final sent = _libc.send(_fd, buffer, stamped.length, _msgNoSignal);
-      if (sent != stamped.length) {
-        throw const DroidDeckXrTransportException(
-          'DroidDeck UDP pairing failed: the datagram was not accepted. '
-          'Check that DroidDeck is listening on 127.0.0.1:29842 and that the '
-          'token at offset 32 matches (docs/GAMEPAD.md:128).',
-        );
-      }
-    } finally {
-      _libc.free(buffer.cast());
+    final sent = _write(_fd, stamped, _msgNoSignal);
+    if (sent != stamped.length) {
+      throw const DroidDeckXrTransportException(
+        'DroidDeck UDP pairing failed: the datagram was not accepted. '
+        'Check that DroidDeck is listening on 127.0.0.1:29842 and that the '
+        'token at offset 32 matches (docs/GAMEPAD.md:128).',
+      );
     }
   }
 
@@ -175,19 +190,7 @@ class DroidDeckXrUdpTransport implements DroidDeckXrNonBlockingTransport {
     } on DroidDeckXrTransportException {
       return false;
     }
-    final buffer = _libc.malloc(stamped.length).cast<Uint8>();
-    try {
-      buffer.asTypedList(stamped.length).setAll(0, stamped);
-      final sent = _libc.send(
-        _fd,
-        buffer,
-        stamped.length,
-        _msgNoSignal | _msgDontWait,
-      );
-      return sent == stamped.length;
-    } finally {
-      _libc.free(buffer.cast());
-    }
+    return _write(_fd, stamped, _msgNoSignal | _msgDontWait) == stamped.length;
   }
 
   @override
@@ -365,6 +368,18 @@ const int _sockSeqpacket = 5;
 const int _sockDgram = 2;
 const int _msgNoSignal = 0x4000;
 const int _msgDontWait = 0x40;
+
+/// The production [DroidDeckXrUdpWrite]: copies [payload] into libc memory and
+/// calls `send(2)` on [fd]. The copy is freed even when the write fails.
+DroidDeckXrUdpWrite _libcWriter(_Libc libc) => (fd, payload, flags) {
+  final buffer = libc.malloc(payload.length).cast<Uint8>();
+  try {
+    buffer.asTypedList(payload.length).setAll(0, payload);
+    return libc.send(fd, buffer, payload.length, flags);
+  } finally {
+    libc.free(buffer.cast());
+  }
+};
 
 int _networkUint16(int value) {
   final bytes = ByteData(2)..setUint16(0, value, Endian.big);
