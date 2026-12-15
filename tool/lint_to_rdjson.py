@@ -186,9 +186,15 @@ def convert_dcl_unused_files(
   return {"source": {"name": "unused-files"}, "diagnostics": diagnostics}
 
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+_TOP_LEVEL_KEY_RE = re.compile(r"^([A-Za-z0-9_]+)\s*:")
+_INDENT_RE = re.compile(r"^([ \t]+)")
+_DEP_KEY_RE = re.compile(r"^['\"]?([A-Za-z0-9_-]+)['\"]?\s*:")
+
+
 def _package_pubspec_map(repo_root: pathlib.Path) -> dict[str, str]:
   mapping: dict[str, str] = {}
-  name_re = re.compile(r"^\s*name\s*:\s*([A-Za-z0-9_]+)\s*$")
+  name_re = re.compile(r"^\s*name\s*:\s*['\"]?([A-Za-z0-9_]+)['\"]?(?:\s*#.*)?\s*$")
   for pubspec in repo_root.rglob("pubspec.yaml"):
     rel = _rel_path(str(pubspec), repo_root)
     if "/." in f"/{rel}" or "/build/" in f"/{rel}":
@@ -204,12 +210,77 @@ def _package_pubspec_map(repo_root: pathlib.Path) -> dict[str, str]:
   return mapping
 
 
+def _pubspec_dependency_lines(
+    pubspec_path: pathlib.Path,
+) -> dict[str, dict[str, tuple[int, int]]]:
+  """Map 'dependencies' and 'dev_dependencies' entries to 1-based (line, col)."""
+  sections: dict[str, dict[str, tuple[int, int]]] = {
+      "dependencies": {},
+      "dev_dependencies": {},
+  }
+  try:
+    lines = pubspec_path.read_text(encoding="utf-8").splitlines()
+  except OSError:
+    return sections
+
+  current_section: str | None = None
+  section_indent: str | None = None
+  for lineno, raw_line in enumerate(lines, start=1):
+    stripped = raw_line.strip()
+    if not stripped or stripped.startswith("#"):
+      continue
+    if not raw_line[0].isspace():
+      m_top = _TOP_LEVEL_KEY_RE.match(raw_line)
+      current_section = m_top.group(1) if m_top else None
+      section_indent = None
+      continue
+    if current_section not in sections:
+      continue
+    m_indent = _INDENT_RE.match(raw_line)
+    if not m_indent:
+      continue
+    indent = m_indent.group(1)
+    if section_indent is None:
+      section_indent = indent
+    if indent != section_indent:
+      continue
+    m_dep = _DEP_KEY_RE.match(raw_line[len(indent):])
+    if m_dep:
+      sections[current_section].setdefault(
+          m_dep.group(1), (lineno, len(indent) + 1)
+      )
+  return sections
+
+
+def _resolve_dependency_location(
+    dep_entry: str,
+    heading: str,
+    section_lines: dict[str, dict[str, tuple[int, int]]],
+) -> tuple[int, int]:
+  dep_name = re.split(r"[\s:]", dep_entry, maxsplit=1)[0]
+  heading_lower = heading.lower()
+  if (
+      "promoted to actual dependencies" in heading_lower
+      or heading_lower.startswith("under-promoted")
+  ):
+    order = ("dev_dependencies", "dependencies")
+  else:
+    order = ("dependencies", "dev_dependencies")
+
+  for section in order:
+    if dep_name in section_lines[section]:
+      return section_lines[section][dep_name]
+  return (1, 1)
+
+
 def convert_dependency_validator(raw: str, repo_root: pathlib.Path) -> dict:
   pubspecs = _package_pubspec_map(repo_root)
+  dep_lines_cache: dict[str, dict[str, dict[str, tuple[int, int]]]] = {}
   pkg_re = re.compile(r"^Validating dependencies for ([A-Za-z0-9_]+)\.\.\.$")
   bullet_re = re.compile(r"^\s*\*\s+(.+?)\s*$")
   heading_prefixes = (
       "These packages ",
+      "The following packages contain executables, and are only used",
       "Missing ",
       "Over-promoted ",
       "Under-promoted ",
@@ -219,28 +290,38 @@ def convert_dependency_validator(raw: str, repo_root: pathlib.Path) -> dict:
   current_pkg = None
   current_heading = None
   for raw_line in raw.splitlines():
-    line = raw_line.strip()
+    clean_line = _ANSI_RE.sub("", raw_line)
+    line = clean_line.strip()
     m_pkg = pkg_re.match(line)
     if m_pkg:
       current_pkg = m_pkg.group(1)
       current_heading = None
       continue
-    if line.startswith("✓ No dependency issues found"):
+    if not line or line.startswith("✓ No dependency issues found"):
       current_heading = None
       continue
     if line.startswith(heading_prefixes):
       current_heading = line.rstrip(":")
       continue
-    m_bul = bullet_re.match(raw_line)
+    m_bul = bullet_re.match(clean_line)
     if m_bul and current_pkg and current_heading:
       dep = m_bul.group(1).strip()
       pubspec_path = pubspecs.get(current_pkg, "pubspec.yaml")
+      if pubspec_path not in dep_lines_cache:
+        dep_lines_cache[pubspec_path] = _pubspec_dependency_lines(
+            repo_root / pubspec_path
+        )
+      start_line, start_col = _resolve_dependency_location(
+          dep, current_heading, dep_lines_cache[pubspec_path]
+      )
       diagnostics.append({
           "message": f"{current_pkg}: {current_heading}: {dep}",
           "severity": "WARNING",
           "code": {"value": "dependency_validator"},
-          "location": _rdjson_loc(pubspec_path, 1, 1),
+          "location": _rdjson_loc(pubspec_path, start_line, start_col),
       })
+    elif not m_bul:
+      current_heading = None
   return {
       "source": {"name": "dependency-validator"},
       "diagnostics": diagnostics,

@@ -144,6 +144,86 @@ class LintToRdjsonTests(unittest.TestCase):
     )
     self.assertIn("mocktail", out["diagnostics"][0]["message"])
 
+  def test_dependency_validator_resolves_lines_and_missing_fallback(self):
+    pkg_dir = self.root / "apps" / "wmr_companion_app"
+    pkg_dir.mkdir(parents=True)
+    pubspec_text = "\n".join([
+        "name: wmr_companion_app",
+        "version: 0.1.0",
+        "dependencies:",
+        "  archive: ^4.7.1",
+        "  flutter:",
+        "    sdk: flutter",
+        "  wmr_core: ^0.3.0",
+        "  wmr_fusion: ^0.3.0",
+        "dev_dependencies:",
+        "  flutter_test:",
+        "    sdk: flutter",
+        "  mocktail: ^1.0.0",
+        "flutter:",
+        "  uses-material-design: true",
+        "",
+    ])
+    (pkg_dir / "pubspec.yaml").write_text(pubspec_text, encoding="utf-8")
+    fixture_lines = pubspec_text.splitlines()
+    wmr_fusion_line = fixture_lines.index("  wmr_fusion: ^0.3.0") + 1
+    flutter_dep_line = fixture_lines.index("  flutter:") + 1
+    mocktail_line = fixture_lines.index("  mocktail: ^1.0.0") + 1
+
+    raw = (
+        "Validating dependencies for wmr_companion_app...\n"
+        "The following packages contain executables, they are assumed to be"
+        " used:\n"
+        "  * archive\n"
+        "These packages are used in lib/, bin/, or hook/ but are not"
+        " dependencies:\n"
+        "  * http\n"
+        "These packages are only used outside lib/, bin/, and hook/ and should"
+        " be downgraded to dev_dependencies:\n"
+        "  * wmr_fusion\n"
+        "The following packages contain executables, and are only used outside"
+        " of lib/, bin/, and hook/. These should be downgraded to"
+        " dev_dependencies:\n"
+        "  * flutter\n"
+        "These packages are used in lib/, bin/, or hook/ and should be promoted"
+        " to actual dependencies:\n"
+        "  * mocktail\n"
+    )
+    out = lint_to_rdjson.convert_dependency_validator(raw, self.root)
+    diags = out["diagnostics"]
+    self.assertEqual(len(diags), 4)
+
+    by_dep = {d["message"].split(": ")[-1]: d for d in diags}
+    self.assertNotIn("archive", by_dep)
+    self.assertEqual(
+        by_dep["http"]["location"],
+        {
+            "path": "apps/wmr_companion_app/pubspec.yaml",
+            "range": {"start": {"line": 1, "column": 1}},
+        },
+    )
+    self.assertEqual(
+        by_dep["wmr_fusion"]["location"],
+        {
+            "path": "apps/wmr_companion_app/pubspec.yaml",
+            "range": {"start": {"line": wmr_fusion_line, "column": 3}},
+        },
+    )
+    self.assertEqual(
+        by_dep["flutter"]["location"],
+        {
+            "path": "apps/wmr_companion_app/pubspec.yaml",
+            "range": {"start": {"line": flutter_dep_line, "column": 3}},
+        },
+    )
+    self.assertEqual(
+        by_dep["mocktail"]["location"],
+        {
+            "path": "apps/wmr_companion_app/pubspec.yaml",
+            "range": {"start": {"line": mocktail_line, "column": 3}},
+        },
+    )
+
   def test_jscpd_filters_baseline_and_emits_both_files(self):
     raw = json.dumps({
         "duplicates": [

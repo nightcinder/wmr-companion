@@ -2,9 +2,11 @@ name: lint
 
 # Non-required check. Dart/Flutter strict lints, lifecycle rules, listener and
 # controller disposal checks, unused code/files, dependency validation, and
-# duplicate-code detection run over the repo, while reviewdog
-# (-filter-mode=added) reports findings on lines a PR adds or changes. Findings
-# appear as check-run annotations (github-pr-check), never PR comments.
+# duplicate-code detection run over the repo. Reviewdog reports findings on
+# lines a PR adds or changes (-filter-mode=added), except dependency_validator
+# which runs with -filter-mode=nofilter so missing or unedited-line pubspec
+# issues are never filtered out. Findings appear as check-run annotations
+# (github-pr-check), never PR comments.
 #
 # Do not add this workflow to a branch ruleset until it has run clean.
 on:
@@ -56,11 +58,10 @@ jobs:
           mkdir -p "$out" || exit 1
           status=0
 
-          rd() { # name rdjson_file [extra reviewdog args...]
-            local name="$1" file="$2"
-            shift 2
+          rd() { # name rdjson_file [filter_mode]
+            local name="$1" file="$2" filter_mode="${3:-added}"
             reviewdog -f=rdjson -name="$name" -reporter=github-pr-check \
-              -filter-mode=added -fail-level=any "$@" < "$file"
+              -filter-mode="$filter_mode" -fail-level=any < "$file"
           }
           crashed() {
             echo "::error::$1 crashed or produced invalid output (exit $2)"
@@ -153,7 +154,7 @@ jobs:
           elif ! python3 tool/lint_to_rdjson.py dependency-validator "$out/dependency-validator.txt" > "$out/dependency-validator.rdjson"; then
             crashed "dependency_validator (parse error)" 1
           else
-            rd dependency-validator "$out/dependency-validator.rdjson" || status=1
+            rd dependency-validator "$out/dependency-validator.rdjson" nofilter || status=1
           fi
 
           # 6. jscpd duplicate Dart code (baseline covers existing debt).
