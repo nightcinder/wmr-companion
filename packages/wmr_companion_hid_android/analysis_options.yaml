@@ -1,4 +1,4 @@
-include: package:flutter_lints/flutter.yaml
+include: ../../analysis_options.yaml
 
 analyzer:
   exclude:
@@ -10,5 +10,6 @@ analyzer:
     - macos/**
     - linux/**
 
-# Additional information about this file can be found at
-# https://dart.dev/guides/language/analysis-options
+linter:
+  rules:
+    avoid_print: true

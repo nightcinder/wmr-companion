@@ -57,12 +57,15 @@ const int imuLogStatsLength = 32;
 const int imuLogBridgeAll = 0xff;
 const int imuLogHandNone = 0xff;
 
+// ignore: unused-code
 /// Event codes for `0x03 EVENT` records (docs/IMU_LOG.md).
 const int imuLogEventLinkUp = 1;
+// ignore: unused-code
 const int imuLogEventLinkDown = 2;
 const int imuLogEventTransportSwitch = 5;
 const int imuLogEventControllerConnected = 6;
 const int imuLogEventControllerDisconnected = 7;
+// ignore: unused-code
 const int imuLogEventWriterDrop = 11;
 
 const List<int> imuLogMagic = [

@@ -456,9 +456,13 @@ class RealBenchPoseRecorder implements BenchPoseRecorder {
     var aborted = false;
     try {
       final stop = Completer<void>();
-      cancel?.then((_) {
-        if (!stop.isCompleted) stop.complete();
-      });
+      if (cancel != null) {
+        unawaited(
+          cancel.then((_) {
+            if (!stop.isCompleted) stop.complete();
+          }),
+        );
+      }
       await Future.any([Future<void>.delayed(duration), stop.future]);
       aborted = cancel != null && stop.isCompleted;
     } finally {

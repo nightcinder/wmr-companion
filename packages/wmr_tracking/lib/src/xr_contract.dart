@@ -298,7 +298,7 @@ class XrContractHarness {
     XrAdapterMode.nativeOpenXr => const TrackingFrameCodec().decodeString(
       message,
     ),
-    XrAdapterMode.unityRelay => UnityRelayFrameCodec(
+    XrAdapterMode.unityRelay => const UnityRelayFrameCodec(
       defaultSpace: UnityRelayCoordinateSpace.unity,
     ).decodeString(message),
   };

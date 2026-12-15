@@ -1,0 +1,4 @@
+# Kept in the example pubspec as documented in example/README.md for swapping
+# FakeTransport with UniversalBleTransport.
+ignore:
+  - wmr_ble

@@ -173,6 +173,8 @@ extension BleTransportMultiple on BleTransport {
     String serviceUuid,
     String characteristicUuid,
   ) {
+    // Broadcast stream wrapper; onCancel tears down every inner subscription.
+    // ignore: close_sinks
     late final StreamController<BleNotification> ctl;
     final subs = <StreamSubscription<BleNotification>>[];
     ctl = StreamController<BleNotification>.broadcast(

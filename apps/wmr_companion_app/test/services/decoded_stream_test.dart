@@ -1,7 +1,9 @@
-import 'dart:typed_data';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math_64.dart';
+import 'package:wmr_ble/testing.dart';
 import 'package:wmr_ble/wmr_ble.dart';
 import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/ble/fake_transport.dart';
@@ -13,11 +15,9 @@ import 'package:wmr_core/protocol/decoded_batch.dart';
 import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_core/services/controller_service.dart';
 
-import 'package:wmr_ble/testing.dart';
-
 Future<void> pump() => Future<void>.delayed(Duration.zero);
 
-double angleDeg(dynamic a, dynamic b) {
+double angleDeg(Quaternion a, Quaternion b) {
   final d = (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w).abs();
   return 2 * math.acos(d.clamp(0.0, 1.0)) * 180 / math.pi;
 }

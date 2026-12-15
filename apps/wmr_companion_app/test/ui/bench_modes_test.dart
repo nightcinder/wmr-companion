@@ -50,34 +50,35 @@ class _StereoInactiveSource extends FakeTrackingSource {
 class _FakeSession implements BenchSession {
   @override
   Future<BenchStepOutcome> deviceSummary() async =>
-      BenchStepOutcome.done('fake: 26 hand joints');
+      const BenchStepOutcome.done('fake: 26 hand joints');
 
   @override
-  Future<BenchStepOutcome> connect() async => BenchStepOutcome.done('1 bridge');
+  Future<BenchStepOutcome> connect() async =>
+      const BenchStepOutcome.done('1 bridge');
 
   @override
   Future<BenchStepOutcome> bothHands() async =>
-      BenchStepOutcome.done('Frames from LEFT and RIGHT');
+      const BenchStepOutcome.done('Frames from LEFT and RIGHT');
 
   @override
   Future<BenchStepOutcome> firmwareConfig() async =>
-      BenchStepOutcome.done('firmware read, config read');
+      const BenchStepOutcome.done('firmware read, config read');
 
   @override
   Future<BenchStepOutcome> still(int hand) async =>
-      BenchStepOutcome.done('still 80 frames');
+      const BenchStepOutcome.done('still 80 frames');
 
   @override
   Future<BenchStepOutcome> move(int hand) async =>
-      BenchStepOutcome.done('move 80 frames');
+      const BenchStepOutcome.done('move 80 frames');
 
   @override
   Future<BenchStepOutcome> capture() async =>
-      BenchStepOutcome.done('2400 frames saved');
+      const BenchStepOutcome.done('2400 frames saved');
 
   @override
   Future<BenchStepOutcome> latency() async =>
-      BenchStepOutcome.done('8000 rows saved');
+      const BenchStepOutcome.done('8000 rows saved');
 
   @override
   Future<BenchStepOutcome> handTracking({
@@ -89,15 +90,15 @@ class _FakeSession implements BenchSession {
 
   @override
   Future<BenchStepOutcome> carinaLeds() async =>
-      BenchStepOutcome.done('4 LED captures saved');
+      const BenchStepOutcome.done('4 LED captures saved');
 
   @override
   Future<BenchStepOutcome> carinaCheckerboard() async =>
-      BenchStepOutcome.done('10 checkerboard stereo captures saved');
+      const BenchStepOutcome.done('10 checkerboard stereo captures saved');
 
   @override
   Future<BenchStepOutcome> carinaPose() async =>
-      BenchStepOutcome.done('Pose 99.0 Hz');
+      const BenchStepOutcome.done('Pose 99.0 Hz');
 
   @override
   Future<BenchStepOutcome> poseSegment(
@@ -372,7 +373,8 @@ void main() {
     }
     final pose = published.steps.firstWhere((s) => s.id == 'pose_capture');
     expect(pose.status, 'done');
-    final segments = (pose.data['segments']! as List).cast<Map>();
+    final segments = (pose.data['segments']! as List)
+        .cast<Map<String, Object?>>();
     expect(segments, hasLength(benchPoseSequence.length));
     expect(segments.first['file'], contains('pose_capture_fake_left'));
   });

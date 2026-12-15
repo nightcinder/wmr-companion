@@ -67,6 +67,7 @@ const int wmrDecodedMinMtu = 59;
 /// FF12 and not for FF14.
 const int wmrBatchedMinMtu = 61;
 
+// ignore: unused-code
 /// Client Characteristic Configuration descriptor. Write 0x0001 after every
 /// connect; the bridge does not persist the subscription.
 const String cccDescriptorUuid = '00002902-0000-1000-8000-00805f9b34fb';

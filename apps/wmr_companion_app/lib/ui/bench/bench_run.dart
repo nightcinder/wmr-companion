@@ -1184,8 +1184,9 @@ final benchSessionProvider = Provider<Future<BenchSession?> Function()>((ref) {
               id: service.protocolFor(id)?.firmwareVersion,
           })
         : null;
-    final MonotonicClock clock =
-        service?.transport.clock ?? ref.read(benchFallbackClockProvider);
+    final clock =
+        service?.transport.clock ??
+        ref.read<MonotonicClock>(benchFallbackClockProvider);
     final captureStore = await ref.read(captureStoreProvider.future);
     final poseRecorder = availability.available
         ? RealBenchPoseRecorder(

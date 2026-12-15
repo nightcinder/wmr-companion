@@ -5,6 +5,9 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wmr_ble/testing.dart';
+import 'package:wmr_ble/wmr_ble.dart';
+import 'package:wmr_companion/wmr_companion.dart';
 import 'package:wmr_companion_app/hid/hid_output.dart';
 import 'package:wmr_companion_app/services/bridge_token_store.dart';
 import 'package:wmr_companion_app/services/known_bridge_store.dart';
@@ -12,6 +15,7 @@ import 'package:wmr_companion_app/ui/connect/connect_providers.dart';
 import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
 import 'package:wmr_companion_app/ui/debug/stream_settings.dart';
 import 'package:wmr_companion_hid_android/wmr_companion_hid_android.dart';
+import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/ble/fake_transport.dart';
 import 'package:wmr_core/ble/fake_wmr_bridge.dart';
 import 'package:wmr_core/protocol/decoded_batch.dart';
@@ -19,11 +23,6 @@ import 'package:wmr_core/protocol/decoded_record.dart';
 import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_core/protocol/wmr_fragment.dart';
 import 'package:wmr_ws/wmr_ws.dart';
-
-import 'package:wmr_ble/wmr_ble.dart';
-import 'package:wmr_ble/testing.dart';
-import 'package:wmr_companion/wmr_companion.dart';
-import 'package:wmr_core/ble/ble_transport.dart';
 
 import '../hid/fake_hid.dart';
 import '../services/memory_secure_token_backend.dart';
@@ -42,7 +41,7 @@ class _DroppableWifiTransport extends FakeTransport {
     final error = connectError;
     if (failNextConnects > 0 && error != null) {
       failNextConnects--;
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     await super.connect(deviceId);
   }
@@ -587,7 +586,7 @@ void main() {
     expect(container.read(realDeviceProvider).connected, isTrue);
 
     final connectsBefore = wifi.connectCalls;
-    wifi.connectError = WmrWsException('daemon restarting');
+    wifi.connectError = const WmrWsException('daemon restarting');
     wifi.failNextConnects = 1;
     await wifi.disconnect('pi.local:8765');
     for (
@@ -1324,7 +1323,11 @@ void main() {
         );
         await wait(50);
         countingAdapter.emitScanResult(
-          BleScanResult(deviceId: bleDeviceId, name: 'WMR Bridge', rssi: -55),
+          const BleScanResult(
+            deviceId: bleDeviceId,
+            name: 'WMR Bridge',
+            rssi: -55,
+          ),
         );
         await dial;
 
@@ -1510,7 +1513,11 @@ void main() {
         bleFallback: true,
       );
       countingAdapter.emitScanResult(
-        BleScanResult(deviceId: bleDeviceId, name: 'WMR Bridge', rssi: -55),
+        const BleScanResult(
+          deviceId: bleDeviceId,
+          name: 'WMR Bridge',
+          rssi: -55,
+        ),
       );
       await wait(50);
 
@@ -1637,7 +1644,7 @@ void main() {
         bridgeId: bridgeId,
       );
       final tcpInner = FakeTransport(
-        devices: [FakeDevice(id: lanDeviceId, mtu: 4096)],
+        devices: [const FakeDevice(id: lanDeviceId, mtu: 4096)],
       );
       final tcp = _SwitchableTcp(tcpInner, endpoint: endpoint);
       final endpointAdapter = _EndpointAdapter(
@@ -1676,7 +1683,11 @@ void main() {
         reason: 'scan never subscribed to adapter scanResults',
       );
       endpointAdapter.emitScanResult(
-        BleScanResult(deviceId: bleDeviceId, name: 'WMR Bridge', rssi: -55),
+        const BleScanResult(
+          deviceId: bleDeviceId,
+          name: 'WMR Bridge',
+          rssi: -55,
+        ),
       );
       await wait(20);
       await controller.stopScan();
@@ -1991,7 +2002,11 @@ void main() {
         bleFallback: true,
       );
       countingAdapter.emitScanResult(
-        BleScanResult(deviceId: bleDeviceId, name: 'WMR Bridge', rssi: -55),
+        const BleScanResult(
+          deviceId: bleDeviceId,
+          name: 'WMR Bridge',
+          rssi: -55,
+        ),
       );
       await wait(50);
 
@@ -2163,7 +2178,11 @@ void main() {
             scansAtOff,
       );
       countingAdapter.emitScanResult(
-        BleScanResult(deviceId: bleDeviceId, name: 'WMR Bridge', rssi: -50),
+        const BleScanResult(
+          deviceId: bleDeviceId,
+          name: 'WMR Bridge',
+          rssi: -50,
+        ),
       );
       await until(() => container.read(realDeviceProvider).connected);
 
@@ -2262,7 +2281,11 @@ void main() {
         );
         await wait(50);
         countingAdapter.emitScanResult(
-          BleScanResult(deviceId: bleDeviceId, name: 'WMR Bridge', rssi: -50),
+          const BleScanResult(
+            deviceId: bleDeviceId,
+            name: 'WMR Bridge',
+            rssi: -50,
+          ),
         );
         await dial;
         expect(container.read(realDeviceProvider).wifiLeg, WifiLinkLeg.ble);
@@ -2279,7 +2302,11 @@ void main() {
         countingAdapter.emitAvailability(BleAvailability.poweredOn);
         await wait(50);
         countingAdapter.emitScanResult(
-          BleScanResult(deviceId: bleDeviceId, name: 'WMR Bridge', rssi: -50),
+          const BleScanResult(
+            deviceId: bleDeviceId,
+            name: 'WMR Bridge',
+            rssi: -50,
+          ),
         );
         await until(
           () =>

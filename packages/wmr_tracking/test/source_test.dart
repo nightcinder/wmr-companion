@@ -9,19 +9,28 @@ void main() {
     final frames = <TrackingFrame>[];
     source.frames.listen(frames.add);
 
-    expect(() => source.addFrame(TrackingFrame(timeNs: 1)), throwsStateError);
+    expect(
+      () => source.addFrame(const TrackingFrame(timeNs: 1)),
+      throwsStateError,
+    );
     await source.start();
-    source.addFrame(TrackingFrame(timeNs: 1));
+    source.addFrame(const TrackingFrame(timeNs: 1));
     await Future<void>.delayed(Duration.zero);
     expect(source.started, isTrue);
     expect(frames, hasLength(1));
 
     await source.stop();
-    expect(() => source.addFrame(TrackingFrame(timeNs: 2)), throwsStateError);
+    expect(
+      () => source.addFrame(const TrackingFrame(timeNs: 2)),
+      throwsStateError,
+    );
 
     await source.dispose();
     expect(source.disposed, isTrue);
-    expect(() => source.addFrame(TrackingFrame(timeNs: 3)), throwsStateError);
+    expect(
+      () => source.addFrame(const TrackingFrame(timeNs: 3)),
+      throwsStateError,
+    );
   });
 
   test('source capabilities describe the feature matrix', () {

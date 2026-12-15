@@ -54,7 +54,7 @@ class _WmrExampleAppState extends State<WmrExampleApp> {
 
   @override
   void dispose() {
-    _connectionSub?.cancel();
+    if (_connectionSub != null) unawaited(_connectionSub!.cancel());
     _bridge.stop();
     unawaited(_wmr.dispose().then((_) => _transport.dispose()));
     super.dispose();

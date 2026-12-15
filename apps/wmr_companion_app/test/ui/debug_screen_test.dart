@@ -2,7 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math_64.dart';
+import 'package:wmr_ble/testing.dart';
 import 'package:wmr_ble/wmr_ble.dart';
+import 'package:wmr_companion_app/services/test_bundle.dart';
+import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
+import 'package:wmr_companion_app/ui/debug/debug_screen.dart';
+import 'package:wmr_companion_app/ui/debug/stream_settings.dart';
+import 'package:wmr_companion_ui/wmr_companion_ui.dart';
 import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/ble/fake_transport.dart';
 import 'package:wmr_core/ble/fake_wmr_bridge.dart';
@@ -11,14 +17,7 @@ import 'package:wmr_core/domain/orientation.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
 import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_core/services/controller_service.dart';
-import 'package:wmr_companion_ui/wmr_companion_ui.dart';
-import 'package:wmr_companion_app/services/test_bundle.dart';
-import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
-import 'package:wmr_companion_app/ui/debug/debug_screen.dart';
-import 'package:wmr_companion_app/ui/debug/stream_settings.dart';
 import 'package:wmr_tracking/wmr_tracking.dart';
-
-import 'package:wmr_ble/testing.dart';
 
 import 'raw_mode_notifier.dart';
 

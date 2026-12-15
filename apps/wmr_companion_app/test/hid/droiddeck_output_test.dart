@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math_64.dart' show Quaternion, Vector3;
+import 'package:wmr_companion_app/hid/droiddeck_output.dart';
+import 'package:wmr_companion_app/hid/hid_output.dart';
+import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
 import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/ble/fake_transport.dart';
 import 'package:wmr_core/ble/fake_wmr_bridge.dart';
@@ -16,9 +19,6 @@ import 'package:wmr_core/services/controller_service.dart';
 import 'package:wmr_core/services/droiddeck_xr_queued_transport.dart';
 import 'package:wmr_core/services/droiddeck_xr_transport.dart';
 import 'package:wmr_tracking/wmr_tracking.dart';
-import 'package:wmr_companion_app/hid/droiddeck_output.dart';
-import 'package:wmr_companion_app/hid/hid_output.dart';
-import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
 
 import 'fake_hid.dart';
 

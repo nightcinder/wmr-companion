@@ -146,10 +146,10 @@ class CaptureController extends Notifier<CaptureState> {
   CaptureState build() {
     ref.onDispose(() {
       _timer?.cancel();
-      _frameSub?.cancel();
-      _recorder?.close();
+      if (_frameSub != null) unawaited(_frameSub!.cancel());
+      if (_recorder != null) unawaited(_recorder!.close());
     });
-    Future(refreshSaved);
+    unawaited(Future<void>(refreshSaved));
     return const CaptureState();
   }
 

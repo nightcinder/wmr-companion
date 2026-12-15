@@ -37,7 +37,7 @@ class _FakeXrealPlatform extends XrealTrackingPlatform {
   Future<Map<String, Object?>> capabilities() async {
     capabilityCalls++;
     final error = capabilityError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     return _capabilities;
   }
 
@@ -45,7 +45,7 @@ class _FakeXrealPlatform extends XrealTrackingPlatform {
   Future<void> start() async {
     startCalls++;
     final error = startError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
   }
 
   @override

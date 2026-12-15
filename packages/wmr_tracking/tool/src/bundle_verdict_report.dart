@@ -124,6 +124,8 @@ BundleVerdictReport evaluateTestBundle(File bundleFile) {
     throw BundleReportException('${bundleFile.path}: ${error.message}', error);
   } on Exception catch (error) {
     throw BundleReportException('${bundleFile.path}: $error', error);
+    // ZipDecoder.decodeBytes may throw an Error on corrupt archive offsets.
+    // ignore: avoid_catching_errors
   } on Error catch (error) {
     throw BundleReportException('${bundleFile.path}: $error', error);
   }
@@ -135,7 +137,7 @@ BundleVerdictReport evaluateTestBundle(File bundleFile) {
   final sha256 = _sha256Hex(bytes);
 
   final diagnostics = _readDiagnostics(archive);
-  final bool hasUnlabelledPoseFiles = _hasUnlabelledPoseRecordings(
+  final hasUnlabelledPoseFiles = _hasUnlabelledPoseRecordings(
     archive,
     diagnostics,
   );

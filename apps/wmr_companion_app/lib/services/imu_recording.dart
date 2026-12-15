@@ -26,8 +26,7 @@ final imuLogStoreProvider = FutureProvider<ImuLogStore>((ref) async {
 /// Builds the sink for one `.wmrimu` file. Production uses [ImuLogFileSink];
 /// tests override it to inject a memory or stalled sink.
 final imuLogSinkFactoryProvider = Provider<ImuLogSinkFactory>(
-  (ref) =>
-      (file) => ImuLogFileSink(file),
+  (ref) => ImuLogFileSink.new,
 );
 
 /// Wall clock for `.wmrimu` filenames. Tests override it for deterministic
@@ -339,7 +338,7 @@ class ImuRecordingController extends Notifier<ImuRecordingState> {
     await recorder.close(receivedAtUs: closeUs);
     final sinkError = sink is ImuLogFileSink ? sink.error : null;
 
-    List<SavedImuLog> saved = state.saved;
+    var saved = state.saved;
     if (ref.mounted) {
       try {
         final store = await ref.read(imuLogStoreProvider.future);

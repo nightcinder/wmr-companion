@@ -91,7 +91,7 @@ void main() {
 
   test('counts external displays without dropping other classifications', () {
     final snapshot = DeviceEnvironmentSnapshot.fromMap({
-      'usb': {'host_available': false, 'devices': []},
+      'usb': {'host_available': false, 'devices': <Object?>[]},
       'displays': {
         'items': [
           {'id': 1, 'type': 'external'},
@@ -99,7 +99,7 @@ void main() {
           {'id': 3, 'type': 'type_42'},
         ],
       },
-      'xr_features': [],
+      'xr_features': <Object?>[],
     }, capturedAt: DateTime.utc(2026, 11, 9, 12));
 
     expect(snapshot.externalDisplays.map((d) => d.id), [1]);

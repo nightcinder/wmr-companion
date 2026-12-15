@@ -41,26 +41,26 @@ class _ControllerPanelState extends State<ControllerPanel> {
   @override
   void initState() {
     super.initState();
-    _open();
+    unawaited(_open());
   }
 
   @override
   void didUpdateWidget(ControllerPanel old) {
     super.didUpdateWidget(old);
     if (old.transport != widget.transport || old.deviceId != widget.deviceId) {
-      _sub?.cancel();
+      if (_sub != null) unawaited(_sub!.cancel());
       _sub = null;
       _client = null;
       _status = null;
       _error = null;
-      _open();
+      unawaited(_open());
     }
   }
 
   @override
   void dispose() {
     _generation++;
-    _sub?.cancel();
+    if (_sub != null) unawaited(_sub!.cancel());
     super.dispose();
   }
 
@@ -248,7 +248,7 @@ class _ControllerPanelState extends State<ControllerPanel> {
                     _canRetry = false;
                     _error = null;
                   });
-                  _open();
+                  unawaited(_open());
                 },
                 child: const Text('Retry'),
               ),

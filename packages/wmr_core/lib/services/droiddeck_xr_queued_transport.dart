@@ -37,13 +37,13 @@ final Stopwatch _clock = Stopwatch()..start();
 class DroidDeckXrQueuedTransport
     implements DroidDeckXrTransport, DroidDeckXrPacketStatsSource {
   DroidDeckXrQueuedTransport({
-    required DroidDeckXrNonBlockingTransport transport,
+    required this._transport,
     required this.reopen,
     this.capacity = 4,
     this.reopenAfter = const Duration(milliseconds: 500),
     this.maxReopens = 5,
     this.nowUs = _defaultNowUs,
-  }) : _transport = transport;
+  });
 
   /// Opens a replacement transport after a continuous failure.
   final Future<DroidDeckXrNonBlockingTransport> Function() reopen;

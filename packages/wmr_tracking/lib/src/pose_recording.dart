@@ -191,7 +191,7 @@ class PoseRecording {
       );
     }
     if (json['format'] != format) {
-      throw PoseRecordingException(
+      throw const PoseRecordingException(
         PoseRecordingError.invalidDocument,
         'format must be "$format"',
       );

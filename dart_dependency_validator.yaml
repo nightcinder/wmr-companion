@@ -1,0 +1,4 @@
+# Consumed via analysis_options.yaml rather than Dart imports.
+ignore:
+  - dart_flutter_team_lints
+  - pyramid_lint

@@ -55,10 +55,7 @@ Future<void> _pumpTrail(
 }
 
 void main() {
-  setUp(() {
-    // A fixed surface keeps the golden independent of the host window.
-    TestWidgetsFlutterBinding.ensureInitialized();
-  });
+  setUp(TestWidgetsFlutterBinding.ensureInitialized);
 
   for (final source in ControllerPoseSource.values) {
     testWidgets('golden ${source.name}', (tester) async {

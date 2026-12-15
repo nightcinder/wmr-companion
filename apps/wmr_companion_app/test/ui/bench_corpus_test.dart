@@ -312,14 +312,14 @@ void main() {
         .cast<Map<String, Object?>>()
         .firstWhere((step) => step['id'] == 'pose_capture');
     final segments = (pose['data']! as Map)['segments']! as List;
-    for (final segment in segments.cast<Map>()) {
+    for (final segment in segments.cast<Map<String, Object?>>()) {
       // Occlusion is diagnostic only: section 8 gives it no acceptance bar.
       if (segment['segment'] == 'occlusion') {
         expect(segment['speed_gate'], isNull);
       } else {
         expect(
           segment['speed_gate'],
-          isA<Map>(),
+          isA<Map<Object?, Object?>>(),
           reason: '${segment['segment']} run ${segment['run']}',
         );
       }

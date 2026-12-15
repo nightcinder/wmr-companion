@@ -12,7 +12,9 @@ class _FakeDetector implements GlassesDetector {
   @override
   Future<GlassesDetection> detect() async {
     calls++;
-    if (throwError != null) throw throwError!;
+    if (throwError != null) {
+      Error.throwWithStackTrace(throwError!, StackTrace.current);
+    }
     return result;
   }
 }

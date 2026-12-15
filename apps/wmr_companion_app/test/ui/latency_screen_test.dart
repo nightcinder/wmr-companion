@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
+import 'package:wmr_companion_app/ui/latency/latency_providers.dart';
+import 'package:wmr_companion_app/ui/latency/latency_screen.dart';
 import 'package:wmr_core/ble/fake_transport.dart';
 import 'package:wmr_core/ble/fake_wmr_bridge.dart';
 import 'package:wmr_core/protocol/echo.dart';
@@ -11,9 +14,6 @@ import 'package:wmr_core/services/controller_service.dart';
 import 'package:wmr_core/services/echo_client.dart';
 import 'package:wmr_core/services/latency_files.dart';
 import 'package:wmr_core/services/latency_recorder.dart';
-import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
-import 'package:wmr_companion_app/ui/latency/latency_providers.dart';
-import 'package:wmr_companion_app/ui/latency/latency_screen.dart';
 
 void main() {
   testWidgets('report view shows the decoded figures per hand', (tester) async {
@@ -147,11 +147,11 @@ void main() {
       stream: 'none',
     );
     r.addEcho(
-      EchoSample(
+      const EchoSample(
         t1Us: 250000,
         t1DoneUs: 250100,
         t4Us: 260300,
-        answer: const EchoAnswer(
+        answer: EchoAnswer(
           pingId: 1,
           rxTimeUs: 1000000,
           turnaroundUs: 300,

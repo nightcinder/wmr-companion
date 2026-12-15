@@ -2127,7 +2127,7 @@ class _ScriptedTcp extends WmrWsTransport {
     upgradeRequests.add(deviceId);
     upgradePreReleaseRequests.add(preRelease);
     final failure = upgradeError;
-    if (failure != null) throw failure;
+    if (failure != null) Error.throwWithStackTrace(failure, StackTrace.current);
     return WmrWsUpgradeStatus(state: upgradeState, code: upgradeCode);
   }
 

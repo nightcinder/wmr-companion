@@ -356,8 +356,8 @@ class TrackingFrame {
           ? HandPose.fromJson(handsJson['right'])
           : null,
       controllers: {
-        if (controllersFor('left') case final pose?) TrackedHand.left: pose,
-        if (controllersFor('right') case final pose?) TrackedHand.right: pose,
+        TrackedHand.left: ?controllersFor('left'),
+        TrackedHand.right: ?controllersFor('right'),
       },
     );
   }
@@ -397,7 +397,8 @@ int _int(Object? value, String name) {
 
 int? _optionalInt(Object? value) {
   if (value == null) return null;
-  if (value is! int)
+  if (value is! int) {
     throw const FormatException('timestamp must be an integer');
+  }
   return value;
 }

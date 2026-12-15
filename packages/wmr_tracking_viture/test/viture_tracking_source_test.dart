@@ -41,7 +41,7 @@ class _FakeViturePlatform extends VitureTrackingPlatform {
   Future<Map<String, Object?>> capabilities() async {
     capabilityCalls++;
     final error = capabilityError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     return _capabilities;
   }
 
@@ -54,7 +54,7 @@ class _FakeViturePlatform extends VitureTrackingPlatform {
     lastFilterMode = filterMode;
     lastAimSensitivity = aimSensitivity;
     final error = startError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
   }
 
   @override

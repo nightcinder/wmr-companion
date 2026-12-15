@@ -227,6 +227,8 @@ class FakeTransport implements BleTransport {
   /// Delivers [value] as a notification on [characteristicUuid], stamped with
   /// [clock]. Returns false if nobody is subscribed.
   bool emit(String deviceId, String characteristicUuid, List<int> value) {
+    // Closed in dispose() via _subscriptions.
+    // ignore: close_sinks
     final controller = _subscriptions[_key(deviceId, characteristicUuid)];
     if (controller == null || !controller.hasListener) return false;
     controller.add(

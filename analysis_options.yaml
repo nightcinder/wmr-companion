@@ -1,0 +1,59 @@
+include: package:dart_flutter_team_lints/analysis_options.yaml
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  exclude:
+    - build/**
+    - "**/build/**"
+    - "**/android/**"
+    - "**/ios/**"
+    - "**/unity/**"
+    - "**/web/**"
+    - "**/windows/**"
+    - "**/macos/**"
+    - "**/linux/**"
+    - packages/WMRCompanionKit/**
+    - apps/wmr_visionos_app/**
+
+linter:
+  rules:
+    # Flutter widget & lifecycle lints (mirrors package:flutter_lints on top of
+    # dart_flutter_team_lints; avoid_print stays scoped to Flutter packages).
+    avoid_unnecessary_containers: true
+    avoid_web_libraries_in_flutter: true
+    no_logic_in_create_state: true
+    prefer_const_constructors_in_immutables: true
+    prefer_const_literals_to_create_immutables: true
+    sized_box_for_whitespace: true
+    sort_child_properties_last: true
+    use_build_context_synchronously: true
+    use_full_hex_values_for_flutter_colors: true
+    use_key_in_widget_constructors: true
+    # Lifecycle & async safety
+    unawaited_futures: true
+    discarded_futures: true
+    cancel_subscriptions: true
+    close_sinks: true
+    # Baselined noise from dart_flutter_team_lints:
+    # - `dart format` already enforces line length on code; remaining hits are
+    #   long URLs, doc comments, and template strings.
+    lines_longer_than_80_chars: false
+    # - Existing doc comments reference constructor params or cross-file types.
+    comment_references: false
+
+plugins:
+  pyramid_lint:
+    version: ^3.0.0
+    diagnostics:
+      dispose_controllers: true
+      proper_super_dispose: true
+      proper_super_init_state: true
+
+dart_code_linter:
+  rules:
+    - always-remove-listener
+    - avoid-unnecessary-setstate
+    - use-setstate-synchronously

@@ -12,13 +12,6 @@ import 'package:wmr_ws/wmr_ws.dart';
 
 import 'fake_pi_server.dart';
 
-class StepClock extends MonotonicClock {
-  int now = 0;
-
-  @override
-  int get nowUs => now;
-}
-
 Future<void> waitFor(
   bool Function() condition, {
   Duration timeout = const Duration(seconds: 2),

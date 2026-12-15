@@ -2,10 +2,9 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:universal_ble/universal_ble.dart' as ub;
+import 'package:wmr_core/ble/ble_transport.dart';
 
 import 'ble_adapter.dart';
-
-import 'package:wmr_core/ble/ble_transport.dart';
 
 /// [BleAdapter] backed by the `universal_ble` package (3.2.x).
 ///
@@ -55,6 +54,8 @@ class UniversalBleAdapter implements BleAdapter {
     _dispatchConnectionParams(deviceId, intervalUnits * 1250);
   }
 
+  // Process-lifetime broadcast stream for static UniversalBle callbacks.
+  // ignore: close_sinks
   final StreamController<AdapterConnectionParams> _params =
       StreamController.broadcast();
 

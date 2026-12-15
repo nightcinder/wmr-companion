@@ -66,7 +66,7 @@ class GamepadConfigNotifier extends Notifier<GamepadConfig> {
       _saveTimer?.cancel();
       if (pending != null) _save(pending);
     });
-    _load();
+    unawaited(_load());
     return const GamepadConfig();
   }
 
@@ -97,7 +97,7 @@ class GamepadConfigNotifier extends Notifier<GamepadConfig> {
 
   void _save(GamepadConfig config) {
     // A failed save loses a setting at worst; nothing to tell the user yet.
-    _store.save(config).catchError((Object _) {});
+    unawaited(_store.save(config).catchError((Object _) {}));
   }
 }
 

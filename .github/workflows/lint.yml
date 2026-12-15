@@ -1,0 +1,172 @@
+name: lint
+
+# Non-required check. Dart/Flutter strict lints, lifecycle rules, listener and
+# controller disposal checks, unused code/files, dependency validation, and
+# duplicate-code detection run over the repo, while reviewdog
+# (-filter-mode=added) reports findings on lines a PR adds or changes. Findings
+# appear as check-run annotations (github-pr-check), never PR comments.
+#
+# Do not add this workflow to a branch ruleset until it has run clean.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned by SHA: the reviewdog actions were compromised in March 2025
+      # (GHSA-qmg3-hpqr-gqvc).
+      - uses: reviewdog/action-setup@d8a7baabd7f3e8544ee4dbde3ee41d0011c3a93f # v1.5.0
+        with:
+          reviewdog_version: v0.21.3
+
+      - uses: ./.github/actions/flutter-setup
+
+      - run: flutter pub get
+
+      - name: Lint converter unit tests
+        run: python3 -m unittest -v tool/test_lint_to_rdjson.py
+
+      - name: Lint changed lines
+        env:
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # GitHub runs this step with `bash -e {0}`, so turn -e off: linters exit
+        # non-zero on findings, and -e would kill the step before reviewdog
+        # filters them or later checks run. Each tool writes its output to a
+        # file first (never piped directly to reviewdog) so crashes are caught
+        # explicitly and every check run reports before the step exits.
+        run: |
+          set +e -uo pipefail
+          out="$RUNNER_TEMP/lint-out"
+          mkdir -p "$out" || exit 1
+          status=0
+
+          rd() { # name rdjson_file [extra reviewdog args...]
+            local name="$1" file="$2"
+            shift 2
+            reviewdog -f=rdjson -name="$name" -reporter=github-pr-check \
+              -filter-mode=added -fail-level=any "$@" < "$file"
+          }
+          crashed() {
+            echo "::error::$1 crashed or produced invalid output (exit $2)"
+            status=1
+          }
+
+          # 1. dart analyze (dart_flutter_team_lints + flutter_lints + lifecycle
+          #    lints + pyramid_lint dispose_controllers / proper_super_*).
+          dart analyze --fatal-infos --format=json > "$out/dart-analyze.json"
+          rc=$?
+          if [ "$rc" -gt 3 ]; then
+            crashed "dart analyze" "$rc"
+          elif ! python3 tool/lint_to_rdjson.py dart-analyze "$out/dart-analyze.json" > "$out/dart-analyze.rdjson"; then
+            crashed "dart analyze (invalid JSON)" 1
+          else
+            rd dart-analyze "$out/dart-analyze.rdjson" || status=1
+          fi
+
+          # 2. dart_code_linter analyze (always-remove-listener, setState rules).
+          dart run dart_code_linter:metrics analyze --reporter=json \
+            apps/wmr_companion_app/lib \
+            packages/wmr_companion_ui/lib \
+            packages/wmr_ble/lib \
+            packages/wmr_companion_hid_android/lib \
+            packages/wmr_tracking_dispatch/lib \
+            packages/wmr_tracking_android_xr/lib \
+            packages/wmr_tracking_viture/lib \
+            packages/wmr_tracking_xreal/lib \
+            example/lib \
+            > "$out/dcl-analyze.json"
+          rc=$?
+          if [ "$rc" -gt 1 ]; then
+            crashed "dart_code_linter analyze" "$rc"
+          elif ! python3 tool/lint_to_rdjson.py dcl-analyze "$out/dcl-analyze.json" > "$out/dcl-analyze.rdjson"; then
+            crashed "dart_code_linter analyze (invalid JSON)" 1
+          else
+            rd dart-code-linter "$out/dcl-analyze.rdjson" || status=1
+          fi
+
+          # 3. dart_code_linter unused code.
+          dart run dart_code_linter:metrics check-unused-code \
+            --no-fatal-could-be-private \
+            --analyze-private-members \
+            --reporter=json \
+            apps/wmr_companion_app/lib apps/wmr_companion_app/test \
+            packages/wmr_core/lib packages/wmr_core/test \
+            packages/wmr_companion/lib packages/wmr_companion/test \
+            packages/wmr_ble/lib packages/wmr_ble/test \
+            packages/wmr_ws/lib packages/wmr_ws/test \
+            packages/wmr_fusion/lib packages/wmr_fusion/test \
+            packages/wmr_tracking/lib packages/wmr_tracking/test \
+            packages/wmr_companion_ui/lib packages/wmr_companion_ui/test \
+            packages/wmr_companion_hid_android/lib packages/wmr_companion_hid_android/test \
+            packages/wmr_tracking_dispatch/lib packages/wmr_tracking_dispatch/test \
+            packages/wmr_tracking_android_xr/lib packages/wmr_tracking_android_xr/test \
+            packages/wmr_tracking_viture/lib packages/wmr_tracking_viture/test \
+            packages/wmr_tracking_xreal/lib packages/wmr_tracking_xreal/test \
+            example/lib example/test \
+            tool \
+            > "$out/dcl-unused-code.json"
+          rc=$?
+          if [ "$rc" -gt 1 ]; then
+            crashed "dart_code_linter check-unused-code" "$rc"
+          elif ! python3 tool/lint_to_rdjson.py dcl-unused-code "$out/dcl-unused-code.json" --exit-code "$rc" > "$out/dcl-unused-code.rdjson"; then
+            crashed "dart_code_linter check-unused-code (invalid JSON)" 1
+          else
+            rd unused-code "$out/dcl-unused-code.rdjson" || status=1
+          fi
+
+          # 4. dart_code_linter unused files.
+          dart run dart_code_linter:metrics check-unused-files \
+            --exclude="packages/*/android/**,packages/*/ios/**,packages/*/unity/**,packages/*/tests/**,packages/WMRCompanionKit/**,**/build/**" \
+            --reporter=json \
+            apps/wmr_companion_app/lib packages example/lib \
+            > "$out/dcl-unused-files.json"
+          rc=$?
+          if [ "$rc" -gt 1 ]; then
+            crashed "dart_code_linter check-unused-files" "$rc"
+          elif ! python3 tool/lint_to_rdjson.py dcl-unused-files "$out/dcl-unused-files.json" --exit-code "$rc" > "$out/dcl-unused-files.rdjson"; then
+            crashed "dart_code_linter check-unused-files (invalid JSON)" 1
+          else
+            rd unused-files "$out/dcl-unused-files.rdjson" || status=1
+          fi
+
+          # 5. dependency_validator (missing, over/under-promoted, unused deps).
+          dart run dependency_validator > "$out/dependency-validator.txt" 2>&1
+          rc=$?
+          if [ "$rc" -gt 1 ]; then
+            crashed "dependency_validator" "$rc"
+          elif ! python3 tool/lint_to_rdjson.py dependency-validator "$out/dependency-validator.txt" > "$out/dependency-validator.rdjson"; then
+            crashed "dependency_validator (parse error)" 1
+          else
+            rd dependency-validator "$out/dependency-validator.rdjson" || status=1
+          fi
+
+          # 6. jscpd duplicate Dart code (baseline covers existing debt).
+          npx --yes jscpd@5.4.3 --config .jscpd.json \
+            --baseline .jscpd-baseline.json --fail-on-new-clones \
+            --reporters json --output "$out" --report-name jscpd --silent
+          rc=$?
+          if [ "$rc" -gt 1 ] || [ ! -f "$out/jscpd.json" ]; then
+            crashed "jscpd" "$rc"
+          elif ! python3 tool/lint_to_rdjson.py jscpd "$out/jscpd.json" > "$out/jscpd.rdjson"; then
+            crashed "jscpd (invalid JSON)" 1
+          else
+            rd duplicate-code "$out/jscpd.rdjson" || status=1
+          fi
+
+          exit "$status"

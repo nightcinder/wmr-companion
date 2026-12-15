@@ -234,7 +234,9 @@ class AndroidXrTrackingSource implements TrackingSource {
       final frame = switch (message) {
         String text => _codec.decodeString(text),
         Map<String, Object?> map => _codec.decode(map),
-        Map map => _codec.decode(Map<String, Object?>.from(map)),
+        Map<Object?, Object?> map => _codec.decode(
+          Map<String, Object?>.from(map),
+        ),
         _ => throw const FormatException(
           'Android XR frame must be a JSON map or string',
         ),

@@ -81,10 +81,7 @@ void main() {
   test('errors are never dropped, even with a full queue', () async {
     final sink = WmrWsNotificationSink(capacity: 1);
     final errors = <Object>[];
-    final sub = sink.stream.listen(
-      (_) {},
-      onError: (Object error) => errors.add(error),
-    );
+    final sub = sink.stream.listen((_) {}, onError: errors.add);
     addTearDown(sub.cancel);
     addTearDown(sink.close);
 

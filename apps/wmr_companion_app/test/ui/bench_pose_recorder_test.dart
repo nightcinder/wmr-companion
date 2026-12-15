@@ -338,7 +338,10 @@ void main() {
     cancel.complete();
 
     await expectLater(future, throwsA(isA<PoseSegmentCancelled>()));
-    expect(dir.existsSync() ? dir.listSync() : const [], isEmpty);
+    expect(
+      dir.existsSync() ? dir.listSync() : const <FileSystemEntity>[],
+      isEmpty,
+    );
   });
 
   test('an empty stream fails instead of writing an empty recording', () async {
@@ -356,6 +359,9 @@ void main() {
         ),
       ),
     );
-    expect(dir.existsSync() ? dir.listSync() : const [], isEmpty);
+    expect(
+      dir.existsSync() ? dir.listSync() : const <FileSystemEntity>[],
+      isEmpty,
+    );
   });
 }

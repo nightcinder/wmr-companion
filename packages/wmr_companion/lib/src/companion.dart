@@ -38,10 +38,9 @@ import 'models.dart';
 class WmrCompanion {
   WmrCompanion({
     required BleTransport ble,
-    WmrCompanionConfig config = const WmrCompanionConfig(),
+    this._config = const WmrCompanionConfig(),
     this.onStickCentre,
-  }) : _transport = ble,
-       _config = config;
+  }) : _transport = ble;
 
   /// Called when a hand learns a new stick rest centre, so the host can save
   /// it. Restoring a saved centre through [setStickCentre] does not call it.
@@ -94,6 +93,8 @@ class WmrCompanion {
   StreamSubscription<ModeState>? _modeSub;
   StreamSubscription<TrackingFrame>? _trackingSub;
   StreamSubscription<Map<String, WmrProtocolVersion>>? _protocolSub;
+  // Cancelled in _stopControllerStatusSubscription() on disconnect and dispose.
+  // ignore: cancel_subscriptions
   StreamSubscription<ControllerStatusV2>? _controllerStatusSub;
   Timer? _linkTimer;
   Timer? _reconnectTimer;
@@ -601,7 +602,7 @@ class WmrCompanion {
     _sampleSub = service.decodedSamples.listen(
       (sample) => _onSample(service, sample),
     );
-    _modeSub = service.modeChanges.listen((mode) => _onModeChange(mode));
+    _modeSub = service.modeChanges.listen(_onModeChange);
     _protocolSub = service.protocolChanges.listen((protocols) {
       if (!identical(service, _service)) return;
       final protocol = protocols[_deviceId];
@@ -746,7 +747,7 @@ class WmrCompanion {
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(delay, () {
       _reconnectTimer = null;
-      _attemptReconnect();
+      unawaited(_attemptReconnect());
     });
   }
 
@@ -818,9 +819,9 @@ class WmrCompanion {
     _linkTimer?.cancel();
     _linkTimer = Timer.periodic(
       const Duration(seconds: 1),
-      (_) => _refreshLink(),
+      (_) => unawaited(_refreshLink()),
     );
-    _refreshLink();
+    unawaited(_refreshLink());
   }
 
   Future<void> _refreshLink() async {

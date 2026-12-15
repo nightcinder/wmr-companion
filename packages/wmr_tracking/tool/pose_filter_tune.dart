@@ -92,7 +92,7 @@ void main(List<String> args) {
   stdout.writeln(
     const JsonEncoder.withIndent('  ').convert({
       'output': output,
-      if (markdown != null) 'markdown': markdown,
+      'markdown': ?markdown,
       'captures': captures.length,
       'runtimes': [
         for (final report in reports)
@@ -177,10 +177,10 @@ String _markdown(List<TuningReport> reports, int captureCount) {
     )
     ..writeln()
     ..writeln(
-      'Bars: J <= ${poseFilterJitterLimitMm} mm, '
-      'J_D <= ${poseFilterDriftJitterLimitMm} mm, '
-      'median L <= ${poseFilterLagLimitMs} ms on medium and fast sweeps, '
-      'median L <= ${poseFilterSlowLagLimitMs} ms on slow sweeps '
+      'Bars: J <= $poseFilterJitterLimitMm mm, '
+      'J_D <= $poseFilterDriftJitterLimitMm mm, '
+      'median L <= $poseFilterLagLimitMs ms on medium and fast sweeps, '
+      'median L <= $poseFilterSlowLagLimitMs ms on slow sweeps '
       '(regression only). Selected point: lowest J_D, then lowest median L.',
     )
     ..writeln()
