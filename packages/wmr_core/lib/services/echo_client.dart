@@ -98,6 +98,8 @@ class EchoClient {
   final Duration timeout;
 
   EchoSupport _support = EchoSupport.unknown;
+  // Cancelled in dispose() via local alias before await.
+  // ignore: cancel_subscriptions
   StreamSubscription<BleNotification>? _sub;
   int _nextId = 1;
   int? _pendingId;

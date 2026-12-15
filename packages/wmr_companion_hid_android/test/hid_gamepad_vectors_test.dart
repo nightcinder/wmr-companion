@@ -17,7 +17,7 @@ File vector(String name) {
 
 HandInput hand(List<String> f, int at) {
   if (f[at] == '0') {
-    return HandInput(); // connected flag is checked by the caller
+    return const HandInput(); // connected flag is checked by the caller
   }
   return HandInput(
     buttons: int.parse(f[at + 1]),

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:wmr_companion_hid_android/wmr_companion_hid_android.dart';
 import 'package:wmr_core/domain/gamepad.dart';
 import 'package:wmr_core/domain/hand_pipeline.dart';
 import 'package:wmr_core/services/controller_service.dart';
@@ -10,8 +10,6 @@ import 'package:wmr_core/services/controller_service.dart';
 import '../ui/connect/connect_providers.dart';
 import '../ui/debug/debug_providers.dart';
 import '../ui/gamepad/gamepad_providers.dart';
-
-import 'package:wmr_companion_hid_android/wmr_companion_hid_android.dart';
 
 final hidTransportProvider = Provider<HidGamepadTransport>(
   (ref) => MethodChannelHidGamepad(),
@@ -85,9 +83,9 @@ class HidOutput extends Notifier<HidOutputState> {
     final transport = ref.watch(hidTransportProvider);
     _statusSub = transport.status.listen(_onStatus);
     ref.onDispose(() {
-      _statusSub?.cancel();
-      _sampleSub?.cancel();
-      _removalSub?.cancel();
+      if (_statusSub != null) unawaited(_statusSub!.cancel());
+      if (_sampleSub != null) unawaited(_sampleSub!.cancel());
+      if (_removalSub != null) unawaited(_removalSub!.cancel());
       _serviceSub?.close();
       _deviceSub?.close();
     });
@@ -247,7 +245,7 @@ class HidOutput extends Notifier<HidOutputState> {
     final last = _lastSent;
     if (last != null && _same(last, report)) return;
     _lastSent = report;
-    _send(report);
+    unawaited(_send(report));
   }
 
   Future<void> _send(Uint8List report) async {

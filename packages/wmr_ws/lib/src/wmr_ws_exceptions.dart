@@ -82,11 +82,11 @@ class WmrWsLivenessException extends WmrWsException {
 /// The socket closed while it was needed.
 class WmrWsClosedException extends WmrWsException {
   const WmrWsClosedException(
-    String message, {
+    super.message, {
     this.closeCode,
     this.closeReason,
     super.cause,
-  }) : super(message);
+  });
 
   final int? closeCode;
   final String? closeReason;
@@ -104,5 +104,5 @@ class WmrWsClosedException extends WmrWsException {
 /// FF13 (calibration) is the documented case: the Pi daemon has no equivalent,
 /// so reading or writing it fails here rather than pretending.
 class WmrWsUnsupportedException extends UnsupportedError {
-  WmrWsUnsupportedException(String message) : super(message);
+  WmrWsUnsupportedException(super.message);
 }

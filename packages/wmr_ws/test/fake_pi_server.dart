@@ -85,6 +85,8 @@ class FakePiServer {
       if (client.readyState != WebSocket.open) continue;
       try {
         client.add(data);
+        // WebSocket.add throws StateError when the client closed mid-send.
+        // ignore: avoid_catching_errors
       } on StateError {
         _clients.remove(client);
       }
@@ -125,7 +127,7 @@ class FakePiServer {
             sendText({'type': 'auth_ok'});
           case FakeAuthMode.reject:
             sendText({'type': 'error', 'code': 'auth_failed'});
-            ws.close(4401, 'auth_failed');
+            unawaited(ws.close(4401, 'auth_failed'));
           case FakeAuthMode.ignore:
             break;
         }
@@ -187,7 +189,7 @@ class FakePiServer {
           'serverTimeUs': _options.serverTimeUs,
         });
       case 'close':
-        ws.close(1000, 'client asked');
+        unawaited(ws.close(1000, 'client asked'));
       default:
         sendText({'type': 'error', 'code': 'unknown_type'});
     }

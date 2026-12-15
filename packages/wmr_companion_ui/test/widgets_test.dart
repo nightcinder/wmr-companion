@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'package:wmr_companion/wmr_companion.dart';
 import 'package:wmr_companion_ui/wmr_companion_ui.dart';
-import 'package:vector_math/vector_math_64.dart' show Vector3;
 
 Widget _host(Widget child) => MaterialApp(home: Scaffold(body: child));
 
@@ -40,8 +40,8 @@ void main() {
   testWidgets('renders link fields and a stream fault', (tester) async {
     await tester.pumpWidget(
       _host(
-        LinkStatusView(
-          const WmrLinkSnapshot(
+        const LinkStatusView(
+          WmrLinkSnapshot(
             state: WmrConnectionState.ready,
             deviceId: 'bridge-1',
             mtu: 247,
@@ -147,13 +147,13 @@ void main() {
   testWidgets('renders raw and decoded hand counters', (tester) async {
     await tester.pumpWidget(
       _host(
-        Column(
+        const Column(
           children: [
-            const HandStatsView(
+            HandStatsView(
               hand: Hand.left,
               stats: WmrHandStats(frames: 12, sequenceGaps: 2, lastSequence: 9),
             ),
-            const HandStatsView(
+            HandStatsView(
               hand: Hand.right,
               stats: WmrHandStats(
                 records: 100,

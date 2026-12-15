@@ -110,7 +110,7 @@ void main() {
     ) async {
       // The clock sits 8 s after the dial landed.
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
             body: LinkSwitchRow(timeline: _upgradeTimeline, nowUs: 13105000),
           ),
@@ -130,7 +130,7 @@ void main() {
       (tester) async {
         // The clock sits 1.5 s after the remembered-loss failover landed.
         await tester.pumpWidget(
-          MaterialApp(
+          const MaterialApp(
             home: Scaffold(
               body: LinkSwitchRow(
                 timeline: _rememberedLossTimeline,

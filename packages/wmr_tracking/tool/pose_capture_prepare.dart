@@ -100,7 +100,7 @@ void main(List<String> args) {
   stdout.writeln(
     const JsonEncoder.withIndent('  ').convert({
       'output': output,
-      'coverage': '${output}/coverage.md',
+      'coverage': '$output/coverage.md',
       'complete': complete,
       'missing': corpus.missingCells,
       'captures': corpus.captures.length,

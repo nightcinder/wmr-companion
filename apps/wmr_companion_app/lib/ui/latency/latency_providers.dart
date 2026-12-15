@@ -293,9 +293,9 @@ class LatencyController extends Notifier<LatencyState> {
     ref.onDispose(() {
       _timer?.cancel();
       _echoTimer?.cancel();
-      _echo?.dispose();
+      if (_echo != null) unawaited(_echo!.dispose());
       for (final s in _subs) {
-        s.cancel();
+        unawaited(s.cancel());
       }
       final input = _input;
       final restore = _restoreMode;
@@ -306,7 +306,7 @@ class LatencyController extends Notifier<LatencyState> {
         unawaited(input.setMode?.call(restore) ?? Future<void>.value());
       }
     });
-    Future(refreshRuns);
+    unawaited(Future<void>(refreshRuns));
     return LatencyState(echoInterval: ref.read(echoIntervalProvider));
   }
 

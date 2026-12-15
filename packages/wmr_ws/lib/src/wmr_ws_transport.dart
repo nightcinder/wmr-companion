@@ -252,7 +252,7 @@ class WmrWsTransport implements BleTransport {
           unawaited(
             socket.close(1000, 'connect cancelled').catchError((Object _) {}),
           );
-          throw WmrWsClosedException('connection abandoned');
+          throw const WmrWsClosedException('connection abandoned');
         }
         session.socket = socket;
         session
@@ -274,7 +274,7 @@ class WmrWsTransport implements BleTransport {
             session.cancelledByDisconnect ||
             !identical(_sessions[deviceId], session)) {
           session.teardown();
-          throw WmrWsClosedException('connection abandoned');
+          throw const WmrWsClosedException('connection abandoned');
         }
         session.cancelTimers();
         session.startLiveness(
@@ -562,7 +562,7 @@ class WmrWsTransport implements BleTransport {
         session.isClosing ||
         session.cancelledByDisconnect) {
       return Future<WebSocket>.error(
-        WmrWsClosedException('connection abandoned'),
+        const WmrWsClosedException('connection abandoned'),
       );
     }
 
@@ -598,7 +598,7 @@ class WmrWsTransport implements BleTransport {
 
     session.onCancelConnect = () {
       abort(
-        WmrWsClosedException('connection abandoned'),
+        const WmrWsClosedException('connection abandoned'),
         StackTrace.current,
         'connect cancelled',
       );
@@ -614,7 +614,7 @@ class WmrWsTransport implements BleTransport {
       httpClient.connectionFactory =
           (Uri url, String? proxyHost, int? proxyPort) async {
             if (aborted) {
-              throw WmrWsClosedException('connect cancelled');
+              throw const WmrWsClosedException('connect cancelled');
             }
             final host = proxyHost ?? url.host;
             final port =
@@ -623,7 +623,7 @@ class WmrWsTransport implements BleTransport {
             final task = await Socket.startConnect(host, port);
             if (aborted) {
               task.cancel();
-              throw WmrWsClosedException('connect cancelled');
+              throw const WmrWsClosedException('connect cancelled');
             }
             activeTask = task;
             return task;
@@ -639,35 +639,39 @@ class WmrWsTransport implements BleTransport {
       );
     }
 
-    opening.then<void>(
-      (socket) {
-        timer.cancel();
-        session.onCancelConnect = null;
-        if (aborted ||
-            _disposed ||
-            session.isClosed ||
-            session.isClosing ||
-            session.cancelledByDisconnect) {
-          client?.close(force: true);
-          unawaited(socket.close(1000, closeReason).catchError((Object _) {}));
-          if (!completer.isCompleted) {
-            completer.completeError(
-              WmrWsClosedException('connection abandoned'),
+    unawaited(
+      opening.then<void>(
+        (socket) {
+          timer.cancel();
+          session.onCancelConnect = null;
+          if (aborted ||
+              _disposed ||
+              session.isClosed ||
+              session.isClosing ||
+              session.cancelledByDisconnect) {
+            client?.close(force: true);
+            unawaited(
+              socket.close(1000, closeReason).catchError((Object _) {}),
             );
+            if (!completer.isCompleted) {
+              completer.completeError(
+                const WmrWsClosedException('connection abandoned'),
+              );
+            }
+            return;
           }
-          return;
-        }
-        client?.close();
-        completer.complete(socket);
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        timer.cancel();
-        session.onCancelConnect = null;
-        client?.close(force: true);
-        if (!completer.isCompleted) {
-          completer.completeError(error, stackTrace);
-        }
-      },
+          client?.close();
+          completer.complete(socket);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          timer.cancel();
+          session.onCancelConnect = null;
+          client?.close(force: true);
+          if (!completer.isCompleted) {
+            completer.completeError(error, stackTrace);
+          }
+        },
+      ),
     );
 
     return completer.future;
@@ -749,6 +753,8 @@ class WmrWsTransport implements BleTransport {
 
   void _setState(String deviceId, BleConnectionState state) {
     _states[deviceId] = state;
+    // Closed in dispose() via _stateControllers.
+    // ignore: close_sinks
     final controller = _stateControllers[deviceId];
     if (controller != null && !controller.isClosed) controller.add(state);
   }
@@ -1057,7 +1063,7 @@ class _WmrWsSession {
         _authTimer?.cancel();
         _authTimer = Timer(_authTimeout, () {
           _completeReadyError(
-            WmrWsAuthException(
+            const WmrWsAuthException(
               WmrWsAuthFailure.timeout,
               'no auth_ok within the auth timeout',
             ),
@@ -1192,7 +1198,7 @@ class _WmrWsSession {
   ) {
     if (!isReady || isClosedOrClosing) {
       return Future<Map<String, Object?>>.error(
-        WmrWsClosedException('the socket is not connected'),
+        const WmrWsClosedException('the socket is not connected'),
       );
     }
     if (_pending != null) {
@@ -1215,6 +1221,8 @@ class _WmrWsSession {
   }
 
   void _sendJson(Map<String, Object?> message) {
+    // Socket is owned by the session and closed on disconnect/dispose.
+    // ignore: close_sinks
     final socket = this.socket;
     if (socket == null ||
         isClosedOrClosing ||
@@ -1441,7 +1449,7 @@ class _WmrWsSession {
     _pending = null;
     if (pending != null && !pending.completer.isCompleted) {
       pending.completer.completeError(
-        WmrWsClosedException('the client closed the socket'),
+        const WmrWsClosedException('the client closed the socket'),
       );
     }
     final ws = socket;
@@ -1455,11 +1463,11 @@ class _WmrWsSession {
         // Closing is best effort; the daemon also reaps dead clients.
       }
     }
-    fail(WmrWsClosedException('the client closed the socket'));
+    fail(const WmrWsClosedException('the client closed the socket'));
   }
 
   void teardown() {
     if (isClosed) return;
-    fail(WmrWsClosedException('connection abandoned'));
+    fail(const WmrWsClosedException('connection abandoned'));
   }
 }

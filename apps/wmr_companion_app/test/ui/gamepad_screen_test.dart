@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wmr_core/domain/gamepad.dart';
-import 'package:wmr_companion_hid_android/wmr_companion_hid_android.dart';
 import 'package:wmr_companion_app/hid/hid_output.dart';
-import 'package:wmr_core/protocol/decoded_record.dart';
-import 'package:wmr_core/services/controller_service.dart';
 import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
 import 'package:wmr_companion_app/ui/debug/stream_settings.dart';
 import 'package:wmr_companion_app/ui/gamepad/gamepad_providers.dart';
 import 'package:wmr_companion_app/ui/gamepad/gamepad_screen.dart';
+import 'package:wmr_companion_hid_android/wmr_companion_hid_android.dart';
+import 'package:wmr_core/domain/gamepad.dart';
+import 'package:wmr_core/protocol/decoded_record.dart';
+import 'package:wmr_core/services/controller_service.dart';
 
 import '../hid/fake_hid.dart';
 import 'raw_mode_notifier.dart';

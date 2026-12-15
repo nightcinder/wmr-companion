@@ -255,6 +255,15 @@ jobs:
 
       - run: flutter pub get
 
+      # Analysis server plugins (such as `pyramid_lint` in root
+      # `analysis_options.yaml`) compile once into the shared user cache
+      # `~/.dartServer/.plugin_manager/<hash>/bin/plugin.aot`. Warm that cache
+      # serially before `xargs -P 4` starts four concurrent analyzers, or one
+      # process can load a half-written `plugin.aot` while another writes it.
+      - name: Build analyzer plugin
+        working-directory: packages/wmr_core
+        run: dart analyze
+
       - name: Run every package suite concurrently
         run: |
           set -euo pipefail

@@ -93,8 +93,9 @@ void main() {
       Future<void> waitFor(bool Function() condition) async {
         final deadline = DateTime.now().add(const Duration(seconds: 6));
         while (!condition()) {
-          if (DateTime.now().isAfter(deadline))
+          if (DateTime.now().isAfter(deadline)) {
             fail('link status did not update');
+          }
           await _settle();
         }
       }

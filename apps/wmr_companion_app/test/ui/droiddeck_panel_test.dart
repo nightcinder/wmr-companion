@@ -4,12 +4,12 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wmr_core/domain/droiddeck_xr_sink.dart';
 import 'package:wmr_companion_app/hid/droiddeck_output.dart';
 import 'package:wmr_companion_app/hid/hid_output.dart';
 import 'package:wmr_companion_app/services/droiddeck_token_store.dart';
 import 'package:wmr_companion_app/ui/gamepad/gamepad_providers.dart';
 import 'package:wmr_companion_app/ui/gamepad/gamepad_screen.dart';
+import 'package:wmr_core/domain/droiddeck_xr_sink.dart';
 
 import '../hid/fake_hid.dart';
 import '../services/memory_secure_token_backend.dart';

@@ -1,0 +1,19 @@
+{
+  "format": ["dart"],
+  "minTokens": 50,
+  "minLines": 6,
+  "path": ["."],
+  "ignore": [
+    "**/*.g.dart",
+    "**/*.freezed.dart",
+    "**/build/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/fixtures/**",
+    "packages/WMRCompanionKit/**",
+    "packages/wmr_tracking_unity/**",
+    "apps/wmr_visionos_app/**",
+    ".dart_tool/**"
+  ],
+  "gitignore": true
+}

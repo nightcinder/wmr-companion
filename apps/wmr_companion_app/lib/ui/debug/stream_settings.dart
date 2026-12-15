@@ -166,7 +166,7 @@ class StickSettingsNotifier extends Notifier<StickSettings> {
       _saveTimer?.cancel();
       if (pending != null) _save(pending);
     });
-    _load();
+    unawaited(_load());
     return const StickSettings();
   }
 
@@ -223,14 +223,8 @@ class StickSettingsNotifier extends Notifier<StickSettings> {
 
   void _save(StickSettings settings) {
     // A failed save loses a setting at worst; nothing to tell the user yet.
-    _store.save(settings).catchError((Object _) {});
+    unawaited(_store.save(settings).catchError((Object _) {}));
   }
-}
-
-/// Applies the saved stick options and rest centres to [service].
-void applyStickSettings(ControllerService service, StickSettings settings) {
-  service.setStickConfig(settings.config);
-  applyStickCentres(service, settings.centres);
 }
 
 /// Applies [centres] (index 0 LEFT, 1 RIGHT) to [service]; null clears the

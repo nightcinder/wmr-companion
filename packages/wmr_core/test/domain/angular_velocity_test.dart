@@ -9,10 +9,10 @@ import 'package:wmr_core/domain/tick_timer.dart';
 
 import 'sim.dart';
 
-GamepadState _noInput() => GamepadState(
-  buttons: const {},
-  leftStick: const [0, 0],
-  rightStick: const [0, 0],
+GamepadState _noInput() => const GamepadState(
+  buttons: {},
+  leftStick: [0, 0],
+  rightStick: [0, 0],
   leftTrigger: 0,
   rightTrigger: 0,
 );
@@ -159,9 +159,9 @@ void main() {
       final bytes = encodeDroidDeckXrInput(
         sequence: 1,
         timeNs: 1,
-        left: DroidDeckXrHand(
+        left: const DroidDeckXrHand(
           connected: true,
-          angularVelocity: const [double.nan, 1, 0],
+          angularVelocity: [double.nan, 1, 0],
         ),
       );
       final d = ByteData.sublistView(bytes);

@@ -50,12 +50,12 @@ const _availableTracking = BenchHandTracking(
   status: '6DoF: VITURE hand tracking attached (viture runtime).',
 );
 
-DebugTrackingSelection _neckbandSelection() => DebugTrackingSelection(
+DebugTrackingSelection _neckbandSelection() => const DebugTrackingSelection(
   choice: DebugTrackingSource.auto,
   attachment: AsyncValue.data(
     DebugTrackingAttachment(
       choice: DebugTrackingSource.auto,
-      detection: const GlassesDetection(
+      detection: GlassesDetection(
         vendor: GlassesVendor.viture,
         host: GlassesHost.neckband,
       ),
@@ -92,7 +92,7 @@ HandPose _hand(TrackedHand hand, double x) => HandPose(
 
 class _LiveFrames extends Notifier<AsyncValue<DebugPoses>> {
   @override
-  AsyncValue<DebugPoses> build() => AsyncValue.data(const DebugPoses());
+  AsyncValue<DebugPoses> build() => const AsyncValue.data(DebugPoses());
 
   void set(DebugPoses poses) => state = AsyncValue.data(poses);
 }
@@ -263,7 +263,7 @@ void main() {
           const BenchPoseAvailability.available('viture'),
         ),
         benchLivePosesProvider.overrideWithValue(
-          AsyncValue.data(const DebugPoses()),
+          const AsyncValue.data(DebugPoses()),
         ),
         benchSessionProvider.overrideWithValue(() async => null),
       ],
@@ -302,7 +302,7 @@ void main() {
             const BenchPoseAvailability.available('viture'),
           ),
           benchLivePosesProvider.overrideWithValue(
-            AsyncValue.data(const DebugPoses()),
+            const AsyncValue.data(DebugPoses()),
           ),
           benchSessionProvider.overrideWithValue(() async => null),
         ],

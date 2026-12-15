@@ -1,0 +1,4 @@
+# Used directly by the Android Kotlin plugin (android/build.gradle.kts),
+# not via Dart imports.
+ignore:
+  - wmr_tracking_dispatch

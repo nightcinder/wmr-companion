@@ -1,0 +1,3 @@
+# Required by universal_ble (Flutter plugin) and flutter_test.
+ignore:
+  - flutter

@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'ble_adapter.dart';
-
 import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/ble/fake_wmr_bridge.dart';
+
+import 'ble_adapter.dart';
 
 /// Scriptable [BleAdapter] that records every call in order.
 class FakeBleAdapter implements BleAdapter {
@@ -159,7 +159,9 @@ class FakeBleAdapter implements BleAdapter {
     required List<String> withServices,
   }) async {
     calls.add('systemDevices $withServices');
-    if (systemDevicesError != null) throw systemDevicesError!;
+    if (systemDevicesError != null) {
+      Error.throwWithStackTrace(systemDevicesError!, StackTrace.current);
+    }
     final pending = systemDevicesPending.isEmpty
         ? null
         : systemDevicesPending.removeAt(0);
@@ -174,9 +176,14 @@ class FakeBleAdapter implements BleAdapter {
     await connectGate?.future;
     if (connectFailureCount > 0) {
       connectFailureCount--;
-      throw connectError ?? StateError('connect failed');
+      Error.throwWithStackTrace(
+        connectError ?? StateError('connect failed'),
+        StackTrace.current,
+      );
     }
-    if (connectError != null) throw connectError!;
+    if (connectError != null) {
+      Error.throwWithStackTrace(connectError!, StackTrace.current);
+    }
     _links.add(const AdapterConnectionEvent(connected: true));
   }
 
@@ -195,7 +202,9 @@ class FakeBleAdapter implements BleAdapter {
     calls.add('requestMtu $mtu');
     mtuTimeouts.add(timeout);
     await mtuGate?.future;
-    if (mtuError != null) throw mtuError!;
+    if (mtuError != null) {
+      Error.throwWithStackTrace(mtuError!, StackTrace.current);
+    }
     calls.add('mtuResult $negotiatedMtu');
     return negotiatedMtu;
   }
@@ -213,7 +222,9 @@ class FakeBleAdapter implements BleAdapter {
     discoveryTimeouts.add(timeout);
     final result = services;
     await discoveryGate?.future;
-    if (discoveryError != null) throw discoveryError!;
+    if (discoveryError != null) {
+      Error.throwWithStackTrace(discoveryError!, StackTrace.current);
+    }
     return result;
   }
 
@@ -264,7 +275,7 @@ class FakeBleAdapter implements BleAdapter {
     final error = enableErrors[characteristicUuid];
     if (error != null) {
       ccc.add('FAIL on $name');
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     if (bridgeExclusion &&
         _enabled.any((c) => c != name && _bridgeStreams.contains(c)) &&
@@ -286,7 +297,7 @@ class FakeBleAdapter implements BleAdapter {
     final error = disableErrors[characteristicUuid];
     if (error != null) {
       ccc.add('FAIL off ${_short(characteristicUuid)}');
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     _enabled.remove(_short(characteristicUuid));
     ccc.add('off ${_short(characteristicUuid)}');
@@ -313,7 +324,9 @@ class FakeBleAdapter implements BleAdapter {
     readCharacteristics.add(characteristicUuid);
     readTimeouts.add(timeout);
     await readGate?.future;
-    if (readError != null) throw readError!;
+    if (readError != null) {
+      Error.throwWithStackTrace(readError!, StackTrace.current);
+    }
     return readValues[characteristicUuid.toLowerCase()] ?? Uint8List(16);
   }
 

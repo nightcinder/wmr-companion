@@ -54,9 +54,11 @@ import 'config_decode.dart';
 const int switchConfigVersion = 1;
 const int switchConfigSize = 44;
 
+// ignore: unused-code
 /// Nominal scales of a decoded Switch sample, before factory calibration.
 const double switchNominalAccelGPerCount = 4.0 / 16384.0;
 const double switchNominalGyroDpsPerCount = 0.06103;
+// ignore: unused-code
 const double switchGravity = 9.80665;
 const double switchDegreesToRadians = math.pi / 180.0;
 

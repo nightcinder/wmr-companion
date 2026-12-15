@@ -5,12 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math_64.dart';
-import 'package:wmr_core/services/controller_service.dart';
-import 'package:wmr_companion_ui/wmr_companion_ui.dart';
 import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
 import 'package:wmr_companion_app/ui/debug/debug_screen.dart';
-import 'package:wmr_companion_app/ui/debug/tracking_source_banner.dart';
 import 'package:wmr_companion_app/ui/debug/stream_settings.dart';
+import 'package:wmr_companion_app/ui/debug/tracking_source_banner.dart';
+import 'package:wmr_companion_ui/wmr_companion_ui.dart';
+import 'package:wmr_core/services/controller_service.dart';
 import 'package:wmr_tracking/wmr_tracking.dart';
 import 'package:wmr_tracking_dispatch/wmr_tracking_dispatch.dart';
 
@@ -321,9 +321,9 @@ void main() {
   ) async {
     await open(
       tester,
-      selector: TrackingSourceSelector(
-        detector: const _FixedDetector(GlassesDetection.none),
-        flags: const TrackingSourceFlags(viture: true),
+      selector: const TrackingSourceSelector(
+        detector: _FixedDetector(GlassesDetection.none),
+        flags: TrackingSourceFlags(viture: true),
       ),
     );
     await settle(tester);
@@ -352,15 +352,15 @@ void main() {
   ) async {
     await open(
       tester,
-      selector: TrackingSourceSelector(
-        detector: const _FixedDetector(
+      selector: const TrackingSourceSelector(
+        detector: _FixedDetector(
           GlassesDetection(
             vendor: GlassesVendor.none,
             host: GlassesHost.phone,
             reason: GlassesDetectionReason.usbAmbiguous,
           ),
         ),
-        flags: const TrackingSourceFlags(viture: true, xreal: true),
+        flags: TrackingSourceFlags(viture: true, xreal: true),
       ),
     );
     await settle(tester);
@@ -437,15 +437,15 @@ void main() {
   ) async {
     await open(
       tester,
-      selector: TrackingSourceSelector(
-        detector: const _FixedDetector(
+      selector: const TrackingSourceSelector(
+        detector: _FixedDetector(
           GlassesDetection(
             vendor: GlassesVendor.xreal,
             host: GlassesHost.beamPro,
             usbPermissionGranted: true,
           ),
         ),
-        flags: const TrackingSourceFlags(viture: true),
+        flags: TrackingSourceFlags(viture: true),
       ),
     );
     await settle(tester);

@@ -5,6 +5,20 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wmr_ble/testing.dart';
+import 'package:wmr_ble/wmr_ble.dart';
+import 'package:wmr_companion_app/services/firmware_identity.dart';
+import 'package:wmr_companion_app/services/imu_recording.dart';
+import 'package:wmr_companion_app/services/test_bundle.dart';
+import 'package:wmr_companion_app/services/test_bundle_export.dart';
+import 'package:wmr_companion_app/ui/bench/bench_controller.dart';
+import 'package:wmr_companion_app/ui/bench/bench_pose.dart';
+import 'package:wmr_companion_app/ui/bench/bench_run.dart';
+import 'package:wmr_companion_app/ui/capture/capture_providers.dart';
+import 'package:wmr_companion_app/ui/connect/connect_providers.dart';
+import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
+import 'package:wmr_companion_app/ui/debug/pose_recording_store.dart';
+import 'package:wmr_companion_app/ui/latency/latency_providers.dart';
 import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/ble/fake_transport.dart';
 import 'package:wmr_core/ble/fake_wmr_bridge.dart';
@@ -13,20 +27,6 @@ import 'package:wmr_core/services/capture_files.dart';
 import 'package:wmr_core/services/controller_service.dart';
 import 'package:wmr_core/services/imu_log_files.dart';
 import 'package:wmr_core/services/latency_files.dart';
-import 'package:wmr_companion_app/services/firmware_identity.dart';
-import 'package:wmr_companion_app/services/imu_recording.dart';
-import 'package:wmr_companion_app/ui/capture/capture_providers.dart';
-import 'package:wmr_companion_app/ui/connect/connect_providers.dart';
-import 'package:wmr_companion_app/ui/latency/latency_providers.dart';
-import 'package:wmr_ble/wmr_ble.dart';
-import 'package:wmr_ble/testing.dart';
-import 'package:wmr_companion_app/services/test_bundle.dart';
-import 'package:wmr_companion_app/services/test_bundle_export.dart';
-import 'package:wmr_companion_app/ui/bench/bench_controller.dart';
-import 'package:wmr_companion_app/ui/bench/bench_pose.dart';
-import 'package:wmr_companion_app/ui/bench/bench_run.dart';
-import 'package:wmr_companion_app/ui/debug/debug_providers.dart';
-import 'package:wmr_companion_app/ui/debug/pose_recording_store.dart';
 import 'package:wmr_tracking/wmr_tracking.dart';
 import 'package:wmr_tracking_viture/wmr_tracking_viture.dart';
 
@@ -513,7 +513,7 @@ void main() {
         state.resultFor(BenchStep.poseCapture).data['segments']! as List;
     expect(segments, hasLength(benchPoseSequence.length));
     final keys = [
-      for (final segment in segments.cast<Map>())
+      for (final segment in segments.cast<Map<String, Object?>>())
         '${segment['hand']}:${segment['segment']}:${segment['run']}',
     ];
     expect(keys.toSet(), hasLength(benchPoseSequence.length));
@@ -569,7 +569,7 @@ void main() {
         state.resultFor(BenchStep.poseCapture).data['segments']! as List;
     expect(segments, hasLength(benchPoseSequence.length));
     final keys = [
-      for (final segment in segments.cast<Map>())
+      for (final segment in segments.cast<Map<String, Object?>>())
         '${segment['hand']}:${segment['segment']}:${segment['run']}',
     ];
     expect(keys.toSet(), hasLength(benchPoseSequence.length));
@@ -709,7 +709,8 @@ void main() {
       );
       final outcome = await session.carinaLeds();
       expect(outcome.ok, isTrue, reason: outcome.error);
-      final captures = (outcome.data['captures']! as List).cast<Map>();
+      final captures = (outcome.data['captures']! as List)
+          .cast<Map<String, Object?>>();
       expect(
         captures,
         hasLength(carinaLedDistancesM.length * carinaLedOrientations.length),
@@ -743,7 +744,7 @@ void main() {
       final outcome = await session.carinaLeds();
       expect(outcome.ok, isFalse);
       expect(outcome.error, contains('0.8 m'));
-      expect((outcome.data['captures']! as List), hasLength(6));
+      expect(outcome.data['captures']! as List, hasLength(6));
       final directories = (outcome.data['directories']! as List).cast<String>();
       expect(
         directories,
@@ -802,7 +803,7 @@ void main() {
           .read(benchControllerProvider)
           .resultFor(BenchStep.carinaLeds);
       expect(result.status, BenchStatus.done, reason: result.error);
-      expect((result.data['captures']! as List), isNotEmpty);
+      expect(result.data['captures']! as List, isNotEmpty);
     });
   });
 

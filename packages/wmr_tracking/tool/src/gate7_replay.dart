@@ -151,7 +151,9 @@ class Gate7Fixture {
     String Function(String capture)? resolveCapture,
   }) {
     if (document['format'] != gate7FixtureFormat) {
-      throw Gate7Exception('fixture format must be "$gate7FixtureFormat"');
+      throw const Gate7Exception(
+        'fixture format must be "$gate7FixtureFormat"',
+      );
     }
     if (document['version'] != gate7FixtureVersion) {
       throw Gate7Exception(

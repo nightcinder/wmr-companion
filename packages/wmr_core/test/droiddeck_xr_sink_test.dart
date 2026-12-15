@@ -147,16 +147,16 @@ void main() {
       orientation: vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), math.pi / 2),
     );
     final right = sample(hand: 1);
-    final gamepad = GamepadState(
-      buttons: const {
+    final gamepad = const GamepadState(
+      buttons: {
         GamepadButton.b,
         GamepadButton.l2,
         GamepadButton.r2,
         GamepadButton.r3,
         GamepadButton.guide,
       },
-      leftStick: const [0.5, -0.25],
-      rightStick: const [0, 0],
+      leftStick: [0.5, -0.25],
+      rightStick: [0, 0],
       leftTrigger: 0.75,
       rightTrigger: 1,
       leftConnected: true,

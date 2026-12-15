@@ -9,36 +9,32 @@ environment:
 resolution: workspace
 
 dependencies:
-  flutter:
-    sdk: flutter
   archive: ^4.7.1
   crypto: ^3.0.8
-
   device_info_plus: ^13.3.0
+  flutter:
+    sdk: flutter
   flutter_riverpod: ^3.5.0
   flutter_secure_storage: ^11.2.0
   package_info_plus: ^10.2.2
   path_provider: ^2.1.6
   share_plus: ^13.3.1
   vector_math: ^2.4.4
-  wmr_core: ^0.3.0
   wmr_ble: ^0.3.0
-  wmr_ws: ^0.3.0
   wmr_companion: ^0.3.0
-  wmr_companion_ui: ^0.3.0
   wmr_companion_hid_android: ^0.3.0
-  wmr_fusion: ^0.3.0
+  wmr_companion_ui: ^0.3.0
+  wmr_core: ^0.3.0
   wmr_tracking: ^0.3.0
-  wmr_tracking_dispatch: ^0.3.0
   wmr_tracking_android_xr: ^0.3.0
+  wmr_tracking_dispatch: ^0.3.0
   wmr_tracking_viture: ^0.3.0
   wmr_tracking_xreal: ^0.3.0
+  wmr_ws: ^0.3.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
-  mocktail: ^1.0.5
 
 flutter:
   uses-material-design: true

@@ -77,9 +77,13 @@ class _FakeSession implements BenchSession {
   }) async {
     if (holdPose) {
       final stop = Completer<bool>();
-      cancel?.then((_) {
-        if (!stop.isCompleted) stop.complete(true);
-      });
+      if (cancel != null) {
+        unawaited(
+          cancel.then((_) {
+            if (!stop.isCompleted) stop.complete(true);
+          }),
+        );
+      }
       await stop.future;
       return BenchStepOutcome.failed(
         'skipped by tester',

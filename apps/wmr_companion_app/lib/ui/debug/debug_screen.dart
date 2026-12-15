@@ -3,22 +3,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vector_math/vector_math_64.dart' as vm;
-
+import 'package:wmr_companion/wmr_companion.dart' show CompositeBleTransport;
+import 'package:wmr_companion_ui/wmr_companion_ui.dart';
+import 'package:wmr_core/ble/fake_wmr_bridge.dart';
 import 'package:wmr_core/domain/hand_pipeline.dart';
 import 'package:wmr_core/domain/orientation.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
 import 'package:wmr_core/services/controller_service.dart';
-import 'package:wmr_companion/wmr_companion.dart' show CompositeBleTransport;
-import 'package:wmr_companion_ui/wmr_companion_ui.dart';
 import 'package:wmr_tracking/wmr_tracking.dart';
-
-import '../connect/connect_providers.dart';
-import '../gamepad/gamepad_screen.dart';
-
-import 'package:wmr_core/ble/fake_wmr_bridge.dart';
 
 import '../../services/imu_recording.dart';
 import '../../services/test_bundle.dart';
+import '../connect/connect_providers.dart';
+import '../gamepad/gamepad_screen.dart';
 import 'config_panel.dart';
 import 'controller_panel.dart';
 import 'debug_providers.dart';
@@ -41,8 +38,8 @@ final modeStateProvider = StreamProvider.family<ModeState, DebugSource>((
   final sub = service.modeChanges.listen(out.add);
   out.add(service.modeState);
   ref.onDispose(() {
-    sub.cancel();
-    out.close();
+    unawaited(sub.cancel());
+    unawaited(out.close());
   });
   return out.stream;
 });
@@ -84,7 +81,7 @@ class DebugScreen extends ConsumerWidget {
         : null;
     final linkClockUs = linkTransport?.clock.nowUs ?? 0;
 
-    final vm.Quaternion raw = decoded
+    final raw = decoded
         ? view?.orientation ?? vm.Quaternion.identity()
         : synthetic
         ? ref.watch(orientationProvider).value ?? vm.Quaternion.identity()

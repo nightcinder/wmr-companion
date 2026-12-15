@@ -171,6 +171,8 @@ class _FakeTcp extends WmrWsTransport {
   ) {
     final source = _stream(deviceId, characteristicUuid).stream;
     if (!failCancel) return source;
+    // Test fake stream controller.
+    // ignore: close_sinks
     final releasing = StreamController<BleNotification>(
       onCancel: () => Future<void>.error(StateError('tcp unsubscribe failed')),
     );
@@ -227,6 +229,8 @@ class _FakeTcp extends WmrWsTransport {
     List<int> value, {
     int? receivedAtUs,
   }) {
+    // Closed in dispose() via streams.
+    // ignore: close_sinks
     final controller = streams[_key(deviceId, characteristicUuid)];
     if (controller == null || !controller.hasListener) return false;
     controller.add(
@@ -273,7 +277,7 @@ class _FakeTcp extends WmrWsTransport {
   StreamController<BleConnectionState> _stateController(String deviceId) =>
       stateControllers.putIfAbsent(
         deviceId,
-        () => StreamController<BleConnectionState>.broadcast(),
+        StreamController<BleConnectionState>.broadcast,
       );
 
   StreamController<BleNotification> _stream(
@@ -281,7 +285,7 @@ class _FakeTcp extends WmrWsTransport {
     String characteristicUuid,
   ) => streams.putIfAbsent(
     _key(deviceId, characteristicUuid),
-    () => StreamController<BleNotification>.broadcast(),
+    StreamController<BleNotification>.broadcast,
   );
 
   void _setState(String deviceId, BleConnectionState state) {
@@ -429,7 +433,8 @@ class _JoiningTcp extends _FakeTcp {
     disconnectCalls.add(deviceId);
     // A disconnect tears the session down, like WmrWsTransport removing it:
     // the next dial for this candidate starts fresh instead of joining.
-    _pending.remove(deviceId);
+    final removed = _pending.remove(deviceId);
+    if (removed != null) unawaited(removed);
     return super.disconnect(deviceId);
   }
 
@@ -438,7 +443,8 @@ class _JoiningTcp extends _FakeTcp {
     // A dropped socket's session is gone the same way: the next dial for
     // this candidate starts fresh instead of joining the dead session's
     // dial.
-    _pending.remove(deviceId);
+    final removed = _pending.remove(deviceId);
+    if (removed != null) unawaited(removed);
     super.drop(deviceId);
   }
 }
@@ -724,6 +730,8 @@ class _StuckDetachBle extends FakeTransport {
   /// channel is attached to it.
   bool deliverStuck(List<int> value) {
     if (stuckSubs.isEmpty) return false;
+    // Test fake list element.
+    // ignore: close_sinks
     final controller = stuckSubs.last;
     if (!controller.hasListener) return false;
     controller.add(
@@ -789,6 +797,8 @@ class _FailingSwitchBle extends FakeTransport {
   /// no channel is attached to it.
   bool deliverTracked(List<int> value) {
     if (tracked.isEmpty) return false;
+    // Test fake list element.
+    // ignore: close_sinks
     final controller = tracked.last;
     if (!controller.hasListener) return false;
     controller.add(
@@ -919,11 +929,11 @@ void main() {
     return transport;
   }
 
-  BleScanResult tcpScanResult() => BleScanResult(
+  BleScanResult tcpScanResult() => const BleScanResult(
     deviceId: _tcpDeviceId,
     name: 'WMR Bridge (127.0.0.1)',
     rssi: null,
-    serviceUuids: const [wmrBridgeServiceUuid],
+    serviceUuids: [wmrBridgeServiceUuid],
   );
 
   /// Boots the dark-port route the upgrade-cadence tests share: the TCP
@@ -952,7 +962,7 @@ void main() {
       )
       ..scanResults.add(tcpScanResult());
     tcp = dark;
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument());
     final transport = CompositeBleTransport(
       tcp: dark,
@@ -1033,7 +1043,7 @@ void main() {
     'falls back to BLE and upgrades to TCP without closing the stream',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle(ff16: _endpointDocument());
       tcp.scanResults
         ..clear()
@@ -1141,7 +1151,7 @@ void main() {
   );
 
   test('a BLE-only connect learns FF16 and upgrades to TCP', () async {
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument());
 
     final transport = CompositeBleTransport(
@@ -1178,7 +1188,7 @@ void main() {
       int maxAttempts = 3,
     }) {
       configReads = 0;
-      ble.dispose();
+      unawaited(ble.dispose());
       ble = newBle(ff16: _endpointDocument(authRequired: true));
       ble.onRead = (deviceId, characteristicUuid) {
         final normalized = characteristicUuid.toLowerCase();
@@ -1285,7 +1295,7 @@ void main() {
 
   test('NotSupported on StartNotify is reported, not raised', () async {
     final unsupported = <String>[];
-    ble.dispose();
+    await ble.dispose();
     ble = _NotSupportedBle(
       devices: const [
         FakeDevice(
@@ -1319,7 +1329,7 @@ void main() {
   test(
     'reads the FF13 token before dialling an authRequired FF16 host',
     () async {
-      ble.dispose();
+      await ble.dispose();
       ble = newBle(ff16: _endpointDocument(authRequired: true));
       ble.onRead = (deviceId, characteristicUuid) {
         final normalized = characteristicUuid.toLowerCase();
@@ -1367,7 +1377,7 @@ void main() {
     'waits for a BLE scan hit that lands after the TCP dial fails',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       final gated = _GatedScanBle(
         devices: const [
           FakeDevice(
@@ -1377,11 +1387,11 @@ void main() {
           ),
         ],
         results: [
-          BleScanResult(
+          const BleScanResult(
             deviceId: _bleDeviceId,
             name: 'WMR Bridge',
             rssi: -40,
-            serviceUuids: const [wmrBridgeServiceUuid],
+            serviceUuids: [wmrBridgeServiceUuid],
           ),
         ],
       );
@@ -1432,7 +1442,7 @@ void main() {
     'reports the TCP error when the scan finds no BLE bridge in time',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       final gated = _GatedScanBle(
         devices: const [
           FakeDevice(
@@ -1442,11 +1452,11 @@ void main() {
           ),
         ],
         results: [
-          BleScanResult(
+          const BleScanResult(
             deviceId: _bleDeviceId,
             name: 'WMR Bridge',
             rssi: -40,
-            serviceUuids: const [wmrBridgeServiceUuid],
+            serviceUuids: [wmrBridgeServiceUuid],
           ),
         ],
       );
@@ -1610,7 +1620,7 @@ void main() {
         batchMax: 9,
         fragmentCapacity: 46,
       );
-      ble.dispose();
+      await ble.dispose();
       ble = newBle();
       final transport = CompositeBleTransport(
         tcp: tcp,
@@ -1895,7 +1905,7 @@ void main() {
     // The recovery from a BLE drop dials back to TCP, and the BLE-notify
     // disable it runs while still holding the route is where the TCP leg
     // reports lost: the loss is remembered, not freshly detected.
-    ble.dispose();
+    await ble.dispose();
     var dropped = false;
     final dropping =
         _DroppingBle(
@@ -2267,7 +2277,7 @@ void main() {
   test(
     'a loss while the FF16 upgrade activates TCP falls back to BLE',
     () async {
-      ble.dispose();
+      await ble.dispose();
       ble = newBle();
       // The first FF16 read names the LAN host; the fallback's re-read only
       // returns a version string, so no second upgrade probe follows and the
@@ -2330,7 +2340,7 @@ void main() {
         )
         ..scanResults.add(tcpScanResult())
         ..failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle();
       final transport = CompositeBleTransport(
         tcp: tcp,
@@ -2374,7 +2384,7 @@ void main() {
   test(
     'a reconnect waits for an in-flight failover instead of returning early',
     () async {
-      ble.dispose();
+      await ble.dispose();
       final gated =
           _GatedConnectBle(
               devices: const [
@@ -2443,7 +2453,7 @@ void main() {
     'disconnect does not wait for a deferred connection-state cancel',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       final stuck =
           _StuckCancelBle(
               devices: const [
@@ -2488,7 +2498,7 @@ void main() {
   );
 
   test('does not move a TCP session to a different BLE bridge', () async {
-    ble.dispose();
+    await ble.dispose();
     ble = FakeTransport(
       devices: const [
         FakeDevice(
@@ -2765,7 +2775,7 @@ void main() {
         WmrWsEndpoint(host: '127.0.0.1', port: 8765, bridgeId: _bridgeId),
       );
     tcp = dark;
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument());
 
     final transport = CompositeBleTransport(
@@ -2795,7 +2805,7 @@ void main() {
     // The kick's dial parks and its slice expires: the attempt failed and
     // the fast re-arm is now pending.
     await _waitFor(
-      () => dark.closedAt.length >= 1,
+      () => dark.closedAt.isNotEmpty,
       reason: 'the parked probe dial was never torn down',
     );
 
@@ -3093,7 +3103,7 @@ void main() {
     await tcp.dispose();
     final refusing = _RefusingTcp({idA})..scanResults.add(tcpScanResult());
     tcp = refusing;
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument(hosts: const [hostA, hostB]));
 
     final transport = CompositeBleTransport(
@@ -3155,7 +3165,7 @@ void main() {
   });
 
   test('a single answering candidate lands within the 750 ms bound', () async {
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument());
 
     final transport = CompositeBleTransport(
@@ -3201,7 +3211,7 @@ void main() {
       )
       ..scanResults.add(tcpScanResult());
     tcp = slow;
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument());
 
     // The handshake is slower than the share cap but well inside the
@@ -3266,7 +3276,7 @@ void main() {
         fragmentCapacity: 46,
       );
       tcp = held;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle();
 
       final transport = CompositeBleTransport(
@@ -3356,7 +3366,7 @@ void main() {
         fragmentCapacity: 46,
       );
       tcp = held;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle();
 
       final transport = CompositeBleTransport(
@@ -3423,7 +3433,7 @@ void main() {
     );
     tcp = held;
 
-    ble.dispose();
+    await ble.dispose();
     final stuck = _StuckDetachBle(
       devices: const [
         FakeDevice(
@@ -3593,7 +3603,7 @@ void main() {
     tcp = joining;
     joining.hold(idA);
     joining.hold(idB);
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument(hosts: const [hostA, hostB]));
 
     final transport = CompositeBleTransport(
@@ -3661,7 +3671,7 @@ void main() {
     final joining = _JoiningTcp()..scanResults.add(tcpScanResult());
     tcp = joining;
     joining.hold(idA);
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument(hosts: const [hostA]));
 
     final transport = CompositeBleTransport(
@@ -3703,7 +3713,7 @@ void main() {
     final joining = _JoiningTcp()..scanResults.add(tcpScanResult());
     tcp = joining;
     joining.hold(idA);
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument(hosts: const [hostA]));
 
     final transport = CompositeBleTransport(
@@ -3752,7 +3762,7 @@ void main() {
   });
 
   test('a TCP activation that fails partway rolls back to BLE', () async {
-    ble.dispose();
+    await ble.dispose();
     final stuck = _StuckDetachBle(
       devices: const [
         FakeDevice(
@@ -3838,7 +3848,7 @@ void main() {
 
   test('a switch that fails after the echo handoff still drains the orphaned'
       ' subscription', () async {
-    ble.dispose();
+    await ble.dispose();
     final fake = _FailingSwitchBle(
       devices: const [
         FakeDevice(
@@ -3933,7 +3943,7 @@ void main() {
   });
 
   test('kicks the FF16 upgrade once a TCP-to-BLE failover lands on BLE', () async {
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument());
     final transport = CompositeBleTransport(
       tcp: tcp,
@@ -4109,7 +4119,7 @@ void main() {
     'releases a BLE link whose connect fails in the initial candidate loop',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       final refusing = _RecordingBle(
         devices: const [
           FakeDevice(
@@ -4153,7 +4163,7 @@ void main() {
   test(
     'releases a BLE link whose connect fails in the failover candidate loop',
     () async {
-      ble.dispose();
+      await ble.dispose();
       final refusing = _RecordingBle(
         devices: const [
           FakeDevice(
@@ -4204,7 +4214,7 @@ void main() {
   test(
     'a failover whose first candidate refuses lands on the next one',
     () async {
-      ble.dispose();
+      await ble.dispose();
       const otherId = 'AA:BB:CC:DD:EE:02';
       final two = _RecordingBle(
         devices: const [
@@ -4255,7 +4265,7 @@ void main() {
   test(
     'a failover with no BLE bridge to dial ends lost with no candidate',
     () async {
-      ble.dispose();
+      await ble.dispose();
       final empty = _RecordingBle(devices: const []);
       ble = empty;
 
@@ -4285,7 +4295,7 @@ void main() {
   test(
     'an app redial after a lost failover is a recovery, not an attempt',
     () async {
-      ble.dispose();
+      await ble.dispose();
       ble = _RecordingBle(devices: const []);
       final transport = CompositeBleTransport(
         tcp: tcp,
@@ -4321,7 +4331,7 @@ void main() {
           ? 'a failover waits for a late scan hit, lands BLE and dials once'
           : 'a failover whose scan never hits ends lost with no_candidate',
       () async {
-        ble.dispose();
+        await ble.dispose();
         final gated = _GatedScanBle(
           devices: const [
             FakeDevice(
@@ -4331,11 +4341,11 @@ void main() {
             ),
           ],
           results: [
-            BleScanResult(
+            const BleScanResult(
               deviceId: _bleDeviceId,
               name: 'WMR Bridge',
               rssi: -40,
-              serviceUuids: const [wmrBridgeServiceUuid],
+              serviceUuids: [wmrBridgeServiceUuid],
             ),
           ],
         );
@@ -4398,7 +4408,7 @@ void main() {
 
   test('a failover whose BLE activation throws ends lost with '
       'activation_threw', () async {
-    ble.dispose();
+    await ble.dispose();
     final bridge =
         _RecordingBle(
             devices: const [
@@ -4451,7 +4461,7 @@ void main() {
     'keeps the FF15 BLE subscription until an in-flight echo answer lands',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle(ff16: _endpointDocument());
       tcp.scanResults
         ..clear()
@@ -4525,7 +4535,7 @@ void main() {
     'cancels the kept FF15 BLE subscription when the answer never lands',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle(ff16: _endpointDocument());
       tcp.scanResults
         ..clear()
@@ -4573,7 +4583,7 @@ void main() {
     'suspending the streams drops an FF15 drain without a second CCCD off',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       ble = _CccdBle(
         devices: const [
           FakeDevice(
@@ -4646,7 +4656,7 @@ void main() {
 
   test('a TCP-lane FF15 answer does not end the kept BLE drain', () async {
     tcp.failConnect = true;
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument());
     tcp.scanResults
       ..clear()
@@ -4714,7 +4724,7 @@ void main() {
 
   test('drains both FF15 handoffs when the route leaves BLE twice before the answer lands', () async {
     tcp.failConnect = true;
-    ble.dispose();
+    await ble.dispose();
     final cccdBle = _CccdBle(
       devices: const [
         FakeDevice(
@@ -4824,7 +4834,7 @@ void main() {
         ..endpoints.remove(_tcpDeviceId)
         ..scanResults.add(tcpScanResult());
       tcp = split;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle(ff16: _endpointDocument());
 
       final transport = CompositeBleTransport(
@@ -4889,7 +4899,7 @@ void main() {
         ..endpoints.remove(_tcpDeviceId)
         ..scanResults.add(tcpScanResult());
       tcp = split;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle(ff16: _endpointDocument());
 
       final transport = CompositeBleTransport(
@@ -4940,7 +4950,7 @@ void main() {
     await tcp.dispose();
     final refusing = _RefusingTcp({deadId})..scanResults.add(tcpScanResult());
     tcp = refusing;
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument(hosts: const [deadHost, liveHost]));
 
     var lan = true;
@@ -5013,7 +5023,7 @@ void main() {
     await tcp.dispose();
     final refusing = _RefusingTcp({idA})..scanResults.add(tcpScanResult());
     tcp = refusing;
-    ble.dispose();
+    await ble.dispose();
     ble = newBle(ff16: _endpointDocument(hosts: const [hostA, hostB]));
 
     var lan = true;
@@ -5092,7 +5102,7 @@ void main() {
       final slow = _SlowDialTcp(const Duration(milliseconds: 160))
         ..scanResults.add(tcpScanResult());
       tcp = slow;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle(ff16: _endpointDocument(hosts: const [slowHost, deadHost]));
 
       final transport = CompositeBleTransport(
@@ -5142,7 +5152,7 @@ void main() {
       final refusing = _RefusingTcp({secondaryId})
         ..scanResults.add(tcpScanResult());
       tcp = refusing;
-      ble.dispose();
+      await ble.dispose();
       final stuck = _StuckDetachBle(
         devices: const [
           FakeDevice(
@@ -5233,7 +5243,7 @@ void main() {
     'tcpReceipts emits immediately when first_tcp_record_us is stamped',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       ble = newBle(ff16: _endpointDocument());
 
       final transport = CompositeBleTransport(
@@ -5296,7 +5306,7 @@ void main() {
 
   test('T1: healthy BLE -> TCP upgrade activates TCP without waiting on slow BLE unsubscribe', () async {
     tcp.failConnect = true;
-    ble.dispose();
+    await ble.dispose();
     final slowBle =
         _HookedUnsubscribeBle(
             devices: const [
@@ -5384,7 +5394,7 @@ void main() {
 
   test('T2: never-completing ble.unsubscribe does not stall TCP upgrade or retries', () async {
     tcp.failConnect = true;
-    ble.dispose();
+    await ble.dispose();
     final hungBle =
         _HookedUnsubscribeBle(
             devices: const [
@@ -5475,7 +5485,7 @@ void main() {
         )
         ..scanResults.add(tcpScanResult())
         ..failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       ble =
           _HookedUnsubscribeBle(
               devices: const [
@@ -5579,7 +5589,7 @@ void main() {
             ..scanResults.add(tcpScanResult());
       tcp = hookedTcp;
 
-      ble.dispose();
+      await ble.dispose();
       var bleDetachDropArmed = !dropDuringSubscribe;
       ble =
           _HookedCancelBle(
@@ -5675,7 +5685,7 @@ void main() {
 
   test('T4b: TCP drop + _fallbackToBle fences stale ble.unsubscribe and late BLE records', () async {
     tcp.failConnect = true;
-    ble.dispose();
+    await ble.dispose();
     final unsubGate = Completer<void>();
     var gateFirstUnsub = true;
     final lateBle =
@@ -5846,7 +5856,7 @@ void main() {
           await sub.cancel();
           await transport.dispose();
           await localTcp.dispose();
-          localBle.dispose();
+          await localBle.dispose();
           await _settle(20);
 
           expect(
@@ -5894,7 +5904,7 @@ void main() {
     'connect() prefers bleError over tcpError when BLE fallback fails',
     () async {
       tcp.failConnect = true;
-      ble.dispose();
+      await ble.dispose();
       final refusing = _RecordingBle(
         devices: const [
           FakeDevice(
@@ -5937,7 +5947,7 @@ void main() {
     const staleBleId = 'ble-stale';
     const freshBleId = 'ble-fresh';
     tcp.failConnect = true;
-    ble.dispose();
+    await ble.dispose();
     final multi = _RecordingBle(
       devices: const [
         FakeDevice(
@@ -6010,7 +6020,7 @@ void main() {
       batchMax: 9,
       fragmentCapacity: 46,
     );
-    ble.dispose();
+    await ble.dispose();
     final unverifiedBle = _ServiceDataBle(
       results: [
         const BleScanResult(deviceId: 'unverified-1', name: 'wmrpi', rssi: -50),
@@ -6085,7 +6095,7 @@ void main() {
           ),
         )
         ..scanResults.add(tcpScanResult());
-      ble.dispose();
+      await ble.dispose();
       ble =
           FakeTransport(
               devices: const [
@@ -6138,7 +6148,7 @@ void main() {
           bridgeId: _bridgeId,
         ),
       );
-    ble.dispose();
+    await ble.dispose();
     final lateBle =
         _ServiceDataBle(
             results: [
@@ -6196,7 +6206,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       ble = _ServiceDataBle(results: const []);
 
       final transport = CompositeBleTransport(
@@ -6232,7 +6242,7 @@ void main() {
               bridgeId: _bridgeId,
             ),
           );
-        ble.dispose();
+        await ble.dispose();
         final prefix = _bridgeId.length >= 8
             ? _bridgeId.substring(0, 8)
             : _bridgeId;
@@ -6300,7 +6310,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       ble =
           _ServiceDataBle(
               results: const [
@@ -6373,7 +6383,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       var connectCalls = 0;
       var ff16Reads = 0;
       var ff13Reads = 0;
@@ -6477,7 +6487,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       final connectStarted = Completer<void>();
       final connectGate = Completer<void>();
       var connectCalls = 0;
@@ -6554,7 +6564,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       var connectCalls = 0;
       var disconnectCalls = 0;
       ble = _PrewarmHookBle(
@@ -6606,7 +6616,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       final prefix = _bridgeId.length >= 8
           ? _bridgeId.substring(0, 8)
           : _bridgeId;
@@ -6680,7 +6690,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       final ff13Hung = Completer<Uint8List>();
       final prefix = _bridgeId.length >= 8
           ? _bridgeId.substring(0, 8)
@@ -6753,7 +6763,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       final connectStarted = Completer<void>();
       final connectGate = Completer<void>();
       final stalledDisconnect = Completer<void>();
@@ -6817,7 +6827,7 @@ void main() {
             bridgeId: _bridgeId,
           ),
         );
-      ble.dispose();
+      await ble.dispose();
       var connectCalls = 0;
       final prefix = _bridgeId.length >= 8
           ? _bridgeId.substring(0, 8)
@@ -7032,6 +7042,8 @@ class _LateRecordAndGatedUnsubBle extends FakeTransport {
   void emitOnSuperseded(String characteristicUuid, List<int> bytes) {
     final list = _controllers[characteristicUuid.toLowerCase()];
     if (list == null || list.isEmpty) return;
+    // Test fake list element.
+    // ignore: close_sinks
     final first = list.first;
     if (!first.isClosed && first.hasListener) {
       first.add(
@@ -7072,6 +7084,8 @@ class _ServiceDataBle extends FakeTransport {
 
   @override
   Stream<BleScanResult> scan({List<String> withServices = const []}) {
+    // Closed in onCancel.
+    // ignore: close_sinks
     late final StreamController<BleScanResult> ctl;
     Timer? timer;
     ctl = StreamController<BleScanResult>(

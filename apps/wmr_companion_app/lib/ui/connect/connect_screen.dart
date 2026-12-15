@@ -3,18 +3,15 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:wmr_ble/wmr_ble.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
+import 'package:wmr_core/services/controller_service.dart';
 import 'package:wmr_ws/wmr_ws.dart';
 
 import '../../services/imu_recording.dart';
 import '../../services/test_bundle_export.dart';
 import '../bench/bench_screen.dart';
 import '../capture/capture_screen.dart';
-
-import 'package:wmr_core/services/controller_service.dart';
-
 import '../debug/debug_providers.dart';
 import '../debug/debug_screen.dart';
 import '../latency/latency_screen.dart';
@@ -265,24 +262,26 @@ class _AppTitle extends ConsumerWidget {
 /// The Neckband has no directional pad. Show its real controls before hand
 /// tracking takes the camera.
 void _showNeckbandControls(BuildContext context) {
-  showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      key: const Key('neckband-controls-hint'),
-      title: const Text('Neckband controls'),
-      content: const Text(
-        'No touch screen or cursor? Volume Up and Volume Down move focus.\n\n'
-        'Hold Volume Down to select the focused control. Hold Volume Up to '
-        'go back.\n\n'
-        'With headgaze on (Settings + Power), Volume Down selects and '
-        'Volume Up goes back.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+  unawaited(
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('neckband-controls-hint'),
+        title: const Text('Neckband controls'),
+        content: const Text(
+          'No touch screen or cursor? Volume Up and Volume Down move focus.\n\n'
+          'Hold Volume Down to select the focused control. Hold Volume Up to '
+          'go back.\n\n'
+          'With headgaze on (Settings + Power), Volume Down selects and '
+          'Volume Up goes back.',
         ),
-      ],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -1030,6 +1029,8 @@ class _WifiConnectPanel extends ConsumerWidget {
         bleFallback: ui.bleFallback,
         rememberToken: ui.rememberToken,
       );
+      // connectWifi validates host/port/token with ArgumentError.
+      // ignore: avoid_catching_errors
     } on ArgumentError catch (error) {
       ui.setWifiError('${error.message}');
     } catch (error) {
@@ -1054,6 +1055,8 @@ class _WifiConnectPanel extends ConsumerWidget {
         bleFallback: ui.bleFallback,
         rememberToken: ui.rememberToken,
       );
+      // connectWifi validates host/port/token with ArgumentError.
+      // ignore: avoid_catching_errors
     } on ArgumentError catch (error) {
       ui.setWifiError('${error.message}');
     } catch (error) {

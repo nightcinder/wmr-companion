@@ -533,8 +533,9 @@ class CompositeBleTransport implements BleTransport {
       // being detached.
       final done = route.switchingDone;
       if (done != null) await done.future;
-      if (route.state == BleConnectionState.connected || route.switching)
+      if (route.state == BleConnectionState.connected || route.switching) {
         return;
+      }
     }
     if (route.state == BleConnectionState.connected) return;
     route.intentional = false;
@@ -545,7 +546,9 @@ class CompositeBleTransport implements BleTransport {
     final switchingDone = route.switchingDone = Completer<void>();
     _setState(route, BleConnectionState.connecting);
     Object? tcpError;
+    StackTrace? tcpStack;
     Object? bleError;
+    StackTrace? bleStack;
     try {
       final tcpCandidates = _tcpCandidatesFor(route, deviceId);
       if (tcpCandidates.isNotEmpty) {
@@ -562,8 +565,9 @@ class CompositeBleTransport implements BleTransport {
             }
             return;
           }
-        } catch (error) {
+        } catch (error, stackTrace) {
           tcpError = error;
+          tcpStack = stackTrace;
         }
       }
 
@@ -593,9 +597,10 @@ class CompositeBleTransport implements BleTransport {
           await _connectBle(route, bleId, requireIdentity: requireIdentity);
           await _activateBle(route);
           return;
-        } catch (error) {
+        } catch (error, stackTrace) {
           if (route.bleDeviceId == bleId) await _rejectBle(route);
           bleError = error;
+          bleStack = stackTrace;
         }
       }
     } finally {
@@ -610,7 +615,13 @@ class CompositeBleTransport implements BleTransport {
     }
 
     _setState(route, BleConnectionState.disconnected);
-    throw bleError ?? tcpError ?? StateError('No transport for $deviceId');
+    if (bleError != null) {
+      Error.throwWithStackTrace(bleError, bleStack ?? StackTrace.current);
+    }
+    if (tcpError != null) {
+      Error.throwWithStackTrace(tcpError, tcpStack ?? StackTrace.current);
+    }
+    throw StateError('No transport for $deviceId');
   }
 
   @override
@@ -920,6 +931,7 @@ class CompositeBleTransport implements BleTransport {
     if (probeBudget <= Duration.zero) return null;
     if (!await _lanAvailable()) return null;
     Object? lastError;
+    StackTrace? lastStack;
     final stopwatch = Stopwatch()..start();
     var left = candidates.length;
     for (final id in candidates) {
@@ -981,16 +993,20 @@ class CompositeBleTransport implements BleTransport {
             // The abandoned session may already be gone.
           }
         }
-      } catch (error) {
+      } catch (error, stackTrace) {
         // An auth refusal outranks a later candidate's timeout: it is the
         // one the caller must not blindly retry.
         if (lastError is! WmrWsAuthException ||
             lastError.failure == WmrWsAuthFailure.timeout) {
           lastError = error;
+          lastStack = stackTrace;
         }
       }
     }
-    throw lastError ?? StateError('No TCP endpoint answered');
+    if (lastError != null) {
+      Error.throwWithStackTrace(lastError, lastStack ?? StackTrace.current);
+    }
+    throw StateError('No TCP endpoint answered');
   }
 
   Future<bool> _lanAvailable() async {
@@ -1310,6 +1326,8 @@ class CompositeBleTransport implements BleTransport {
         // Every handoff drains on its own subscription. A route that returns
         // to BLE and leaves again before the answers land must not lose the
         // first handoff to the second: each one cancels only what it owns.
+        // Cancelled inside entry.key.drainBle() in the finally block below.
+        // ignore: cancel_subscriptions
         final subscription = channel.handOffBleToDrain();
         if (subscription != null) handedOff[channel] = subscription;
       }
@@ -2113,6 +2131,8 @@ class _Route {
   final WmrWsTransport tcp;
   final BleTransport ble;
   final MonotonicClock clock;
+  // Closed in _Route.dispose() via route teardown.
+  // ignore: close_sinks
   final StreamController<BleConnectionState> states =
       StreamController.broadcast();
   final List<_Channel> channels = [];
@@ -2159,7 +2179,11 @@ class _Route {
   /// Set when an FF16 endpoint document supplied LAN hosts during this BLE
   /// dial; [_activateBle] then probes TCP without waiting for a timer tick.
   bool upgradeNow = false;
+  // Cancelled in _Route.dispose() / _detachTcp() / _detachBle().
+  // ignore: cancel_subscriptions
   StreamSubscription<BleConnectionState>? tcpStateSub;
+  // Cancelled in _Route.dispose() / _detachTcp() / _detachBle().
+  // ignore: cancel_subscriptions
   StreamSubscription<BleConnectionState>? bleStateSub;
   String? tcpStateId;
   String? bleStateId;

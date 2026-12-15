@@ -112,13 +112,13 @@ void main() {
         fakeBridgeDeviceId,
         wmrBridgeDecodedCharUuid,
         encodeDecodedRecord(
-          DecodedRecord(
+          const DecodedRecord(
             hand: 0,
             sequence: 3,
             rxTimeUs: 1000,
             deviceTicks: 9000,
-            gyro: const [0, 0, 0],
-            accel: const [0, 0, 9.8],
+            gyro: [0, 0, 0],
+            accel: [0, 0, 9.8],
           ),
         ),
       );

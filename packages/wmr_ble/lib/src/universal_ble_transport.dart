@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/protocol/bridge_status.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
 import 'package:wmr_core/protocol/gatt.dart';
 
 import 'ble_adapter.dart';
 import 'subscribe_timeline.dart';
-
-import 'package:wmr_core/ble/ble_transport.dart';
 
 /// Where the link to the bridge currently is. The failure phases double as
 /// the reason carried by [BleTransportException].
@@ -279,7 +278,8 @@ class UniversalBleTransport
       if (_sessions.remove(deviceId) != null) {
         _subscribeTimelines[deviceId]?.onDisconnect(clock.nowUs);
       }
-      _linkSubs.remove(deviceId)?.cancel();
+      final sub = _linkSubs.remove(deviceId);
+      if (sub != null) unawaited(sub.cancel());
       _setState(deviceId, BleConnectionState.disconnected);
       _emit(
         BleLinkPhase.bluetoothOff,
@@ -311,6 +311,8 @@ class UniversalBleTransport
   }
 
   StreamController<BleScanResult>? _scanCtl;
+  // Cancelled via local alias in stopScan() and _stopAdapterScan().
+  // ignore: cancel_subscriptions
   StreamSubscription<BleScanResult>? _scanSub;
   Timer? _scanTimer;
   List<String> _scanServices = const [];
@@ -879,7 +881,8 @@ class UniversalBleTransport
 
       _sessions.remove(deviceId);
       _intervalUs.remove(deviceId);
-      _linkSubs.remove(deviceId)?.cancel();
+      final sub = _linkSubs.remove(deviceId);
+      if (sub != null) unawaited(sub.cancel());
       // Only a dial that reached the stack has an episode to close.
       if (linkAttempted) {
         _subscribeTimelines[deviceId]?.onDisconnect(clock.nowUs);
@@ -902,7 +905,8 @@ class UniversalBleTransport
     if (e.connected || _sessions[session.deviceId] != session) return;
     _sessions.remove(session.deviceId);
     _intervalUs.remove(session.deviceId);
-    _linkSubs.remove(session.deviceId)?.cancel();
+    final sub = _linkSubs.remove(session.deviceId);
+    if (sub != null) unawaited(sub.cancel());
     _subscribeTimelines[session.deviceId]?.onDisconnect(clock.nowUs);
     _setState(session.deviceId, BleConnectionState.disconnected);
     // The setup step defers to this report for an ordinary link loss.
@@ -1021,7 +1025,8 @@ class UniversalBleTransport
         // call into the dead stack is what wedges the client.
         if (!_radioOff) await _adapter.disconnect(deviceId);
       } finally {
-        _linkSubs.remove(deviceId)?.cancel();
+        final sub = _linkSubs.remove(deviceId);
+        if (sub != null) unawaited(sub.cancel());
         _setState(deviceId, BleConnectionState.disconnected);
         _emit(BleLinkPhase.disconnected, deviceId: deviceId);
         _subscribeTimelines[deviceId]?.onDisconnect(clock.nowUs);
@@ -1033,11 +1038,13 @@ class UniversalBleTransport
     final prefix = '$deviceId|';
     for (final key
         in _valueSubs.keys.where((k) => k.startsWith(prefix)).toList()) {
-      _valueSubs.remove(key)?.cancel();
+      final sub = _valueSubs.remove(key);
+      if (sub != null) unawaited(sub.cancel());
     }
     for (final key
         in _streams.keys.where((k) => k.startsWith(prefix)).toList()) {
-      _streams.remove(key)?.close();
+      final ctl = _streams.remove(key);
+      if (ctl != null) unawaited(ctl.close());
     }
     _wanted.removeWhere((k, _) => k.startsWith(prefix));
   }
@@ -1071,6 +1078,8 @@ class UniversalBleTransport
       throw StateError('Device $deviceId is not connected');
     }
     final key = '$deviceId|${characteristicUuid.toLowerCase()}';
+    // Closed in _closeStreams() and dispose().
+    // ignore: close_sinks
     final ctl = _streams.putIfAbsent(
       key,
       StreamController<BleNotification>.broadcast,

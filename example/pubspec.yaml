@@ -11,14 +11,13 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  wmr_ble: ^0.3.0
   wmr_companion: ^0.3.0
   wmr_companion_ui: ^0.3.0
-  wmr_ble: ^0.3.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true

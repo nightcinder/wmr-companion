@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -154,7 +156,7 @@ class TrackingSourceBanner extends ConsumerWidget {
                         if (value) {
                           notifier.set(DebugTrackingSource.simulated);
                         } else {
-                          notifier.redetect();
+                          unawaited(notifier.redetect());
                         }
                       },
               ),

@@ -9,9 +9,7 @@ void main() {
 
   final calls = <MethodCall>[];
 
-  setUp(() {
-    calls.clear();
-  });
+  setUp(calls.clear);
 
   void mockChannel(Future<Object?> Function(MethodCall call) handler) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

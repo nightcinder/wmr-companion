@@ -77,7 +77,7 @@ class _BenchScreenState extends ConsumerState<BenchScreen> {
     }
     if (state.step == BenchStep.connect &&
         state.current.status == BenchStatus.pending) {
-      controller.runCurrent();
+      unawaited(controller.runCurrent());
     }
   }
 

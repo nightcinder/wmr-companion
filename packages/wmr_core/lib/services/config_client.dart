@@ -133,7 +133,7 @@ class ConfigClient {
       final crc = first.crc32;
       final blob = Uint8List(total);
       var got = 0;
-      ConfigWindow w = first;
+      var w = first;
       while (true) {
         final expected = total - got < wmrConfigWindowMax
             ? total - got

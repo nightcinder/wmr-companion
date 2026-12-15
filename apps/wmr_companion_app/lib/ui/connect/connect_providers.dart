@@ -788,14 +788,18 @@ class RealDeviceController extends Notifier<RealDeviceState> {
     });
     ref.onDispose(() {
       lifecycle.dispose();
-      _scanSub?.cancel();
-      _statusSub?.cancel();
-      _availabilitySub?.cancel();
-      _wifiStateSub?.cancel();
-      _fallbackScanSub?.cancel();
-      _fallbackReadinessSub?.cancel();
+      if (_scanSub != null) unawaited(_scanSub!.cancel());
+      if (_statusSub != null) unawaited(_statusSub!.cancel());
+      if (_availabilitySub != null) unawaited(_availabilitySub!.cancel());
+      if (_wifiStateSub != null) unawaited(_wifiStateSub!.cancel());
+      if (_fallbackScanSub != null) unawaited(_fallbackScanSub!.cancel());
+      if (_fallbackReadinessSub != null) {
+        unawaited(_fallbackReadinessSub!.cancel());
+      }
+      if (_bleCompositeStateSub != null) {
+        unawaited(_bleCompositeStateSub!.cancel());
+      }
       _fallbackRearmTimer?.cancel();
-      _bleCompositeStateSub?.cancel();
       _statsTimer?.cancel();
       _upgradeWatchdog?.cancel();
       for (final t in _reconnectTimers.values) {
@@ -804,8 +808,8 @@ class RealDeviceController extends Notifier<RealDeviceState> {
       _reconnectTimers.clear();
       _reconnectAttempts.clear();
       _reconnecting.clear();
-      _service?.dispose();
-      _wifiTransport?.dispose();
+      if (_service != null) unawaited(_service!.dispose());
+      if (_wifiTransport != null) unawaited(_wifiTransport!.dispose());
     });
     return RealDeviceState(status: transport.status);
   }
@@ -1693,8 +1697,9 @@ class RealDeviceController extends Notifier<RealDeviceState> {
         } on BleTransportException catch (error) {
           if (stale()) return;
           _connectedDeviceIds.remove(deviceId);
-          _service?.dispose();
+          final oldService = _service;
           _service = null;
+          if (oldService != null) unawaited(oldService.dispose());
           if (_deviceStatuses[deviceId]?.phase != error.phase) {
             _handleLinkStatus(
               BleLinkStatus(
@@ -1710,8 +1715,9 @@ class RealDeviceController extends Notifier<RealDeviceState> {
         } catch (error) {
           if (stale()) return;
           _connectedDeviceIds.remove(deviceId);
-          _service?.dispose();
+          final oldService = _service;
           _service = null;
+          if (oldService != null) unawaited(oldService.dispose());
           _reportConnectFailure(deviceId, error);
           _update();
           return;

@@ -2,10 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:wmr_core/domain/gamepad.dart';
-
 import 'package:wmr_companion_hid_android/wmr_companion_hid_android.dart';
+import 'package:wmr_core/domain/gamepad.dart';
 
 import '../../hid/droiddeck_output.dart';
 import '../../hid/hid_output.dart';

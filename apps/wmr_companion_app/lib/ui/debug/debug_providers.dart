@@ -56,10 +56,10 @@ final linkStatusProvider = StreamProvider.family<LinkStatus, DebugSource>((
   ref,
   source,
 ) {
-  final BleTransport transport = source == DebugSource.fake
+  final transport = source == DebugSource.fake
       ? ref.watch(transportProvider)
       : ref.watch(realLinkTransportProvider);
-  final String? deviceId = source == DebugSource.fake
+  final deviceId = source == DebugSource.fake
       ? fakeBridgeDeviceId
       : ref.watch(realDeviceProvider.select((s) => s.deviceId));
   if (deviceId == null) return Stream.value(const LinkStatus());
@@ -97,18 +97,21 @@ final linkStatusProvider = StreamProvider.family<LinkStatus, DebugSource>((
   final stateSub = transport.connectionState(deviceId).listen((next) {
     state = next;
     if (next == BleConnectionState.connected) {
-      readInfo();
+      unawaited(readInfo());
     } else {
       info = null;
       emit();
     }
   });
-  final poll = Timer.periodic(const Duration(seconds: 2), (_) => readInfo());
+  final poll = Timer.periodic(
+    const Duration(seconds: 2),
+    (_) => unawaited(readInfo()),
+  );
   ref.onDispose(() {
     closed = true;
     poll.cancel();
-    stateSub.cancel();
-    controller.close();
+    unawaited(stateSub.cancel());
+    unawaited(controller.close());
   });
   return controller.stream;
 });
@@ -146,14 +149,14 @@ final bridgeLinksProvider =
         onCancel: () {
           closed = true;
           poll?.cancel();
-          protocolSub?.cancel();
+          if (protocolSub != null) unawaited(protocolSub!.cancel());
         },
       );
       ref.onDispose(() {
         closed = true;
         poll?.cancel();
-        protocolSub?.cancel();
-        controller.close();
+        if (protocolSub != null) unawaited(protocolSub!.cancel());
+        unawaited(controller.close());
       });
       return controller.stream;
     });
@@ -299,8 +302,8 @@ enum DebugTrackingSource {
 /// The selector only calls the detector when at least one vendor component is
 /// built in, so a flag-off build never touches `wmr_tracking_dispatch`.
 final debugTrackingSelectorProvider = Provider<TrackingSourceSelector>((ref) {
-  return TrackingSourceSelector(
-    detector: const PlatformGlassesDetector(),
+  return const TrackingSourceSelector(
+    detector: PlatformGlassesDetector(),
     flags: TrackingSourceFlags(
       viture: VitureTracking.enabled,
       xreal: XrealTracking.enabled,

@@ -233,7 +233,7 @@ class DeviceEnvironmentSnapshot {
       throw const FormatException('device environment must be a map');
     }
     final usb = raw['usb'];
-    final usbMap = usb is Map ? usb : const {};
+    final usbMap = usb is Map ? usb : const <Object?, Object?>{};
     final displayValue = raw['displays'];
     final displayItems = displayValue is Map
         ? displayValue['items']
