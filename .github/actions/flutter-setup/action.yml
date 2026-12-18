@@ -59,8 +59,10 @@ runs:
     #     framework revision. The revision is the manifest `hash` that the
     #     dry-run resolved, and the last part of CACHE-KEY;
     #   * `bin/flutter` and the bundled `dart` are executable.
-    # Anything else takes the unchanged restore/download path below and then
-    # re-marks the copy. GitHub-hosted runners skip both steps.
+    # Anything else is a miss: the rejected copy is quarantined and removed under
+    # the tool-cache layout so the restore/download path cannot reuse it, then
+    # Mark re-marks the fresh copy. A pin mismatch is not a bad copy and fails.
+    # GitHub-hosted runners skip both steps.
     - name: Verify the local Flutter SDK
       id: local
       if: ${{ runner.environment == 'self-hosted' }}
@@ -81,6 +83,7 @@ runs:
         sdk="$SDK_PATH/flutter"
         marker="$SDK_PATH/.wmr-sdk-verified"
         info="$sdk/bin/cache/flutter.version.json"
+        copy_checked=false
         verify() {
           [ -n "${SDK_KEY##*-}" ] || { reason="no revision in the cache key"; return 1; }
           [ "$SDK_CHANNEL" = "$PIN_CHANNEL" ] || { reason="resolved channel $SDK_CHANNEL is not the pinned $PIN_CHANNEL"; return 1; }
@@ -88,6 +91,7 @@ runs:
             any|*.x) ;;
             *) [ "$SDK_VERSION" = "$PIN_VERSION" ] || { reason="resolved version $SDK_VERSION is not the pinned $PIN_VERSION"; return 1; } ;;
           esac
+          copy_checked=true
           [ -f "$marker" ] || { reason="no verified marker"; return 1; }
           [ "$(cat "$marker")" = "$expected" ] || { reason="marker does not match the pin"; return 1; }
           [ -x "$sdk/bin/flutter" ] && [ -x "$sdk/bin/cache/dart-sdk/bin/dart" ] || { reason="SDK binaries missing"; return 1; }
@@ -100,9 +104,43 @@ runs:
           hit=true
           echo "Local Flutter SDK verified at $SDK_PATH ($expected): skipping the cache restore."
         else
-          # Drop the commit marker first: this copy is about to be overwritten.
+          # Pin and cache-key errors are configuration errors, not a bad copy. Fail
+          # before restore: reinstalling the same resolved manifest repeats the
+          # error, and the local copy may still be valid for the correct pin.
+          if [ "$copy_checked" != true ]; then
+            echo "::error::Flutter pin check failed ($reason); local SDK left in place."
+            exit 1
+          fi
+          # Guard removal to the flutter/<channel>-<version>-<arch> tool-cache
+          # layout so a bad or empty SDK_PATH can never delete elsewhere. Fail
+          # rather than continue: the rejected binary would make setup.sh skip
+          # the archive download.
+          safe_path=false
+          if [ -n "$SDK_PATH" ] && [ -n "$SDK_CHANNEL" ] && [ -n "$SDK_VERSION" ] && [ -n "$SDK_ARCH" ]; then
+            case "$SDK_PATH" in
+              */flutter/"$SDK_CHANNEL-$SDK_VERSION-$SDK_ARCH") safe_path=true ;;
+            esac
+          fi
+          if [ "$safe_path" != true ]; then
+            echo "::error::Refusing to remove rejected Flutter SDK: SDK_PATH '$SDK_PATH' is not the flutter/<channel>-<version>-<arch> tool-cache layout."
+            exit 1
+          fi
+          # Drop the commit marker first: this copy is not trusted. Move the tree
+          # off the live path before deleting so a partial rm cannot leave a
+          # half-tree where setup.sh would reuse it.
           rm -f "$marker"
-          echo "Local Flutter SDK not usable ($reason): using the cache restore and download path."
+          if [ -e "$sdk" ]; then
+            rejected="$SDK_PATH/flutter.rejected.$$"
+            if ! mv "$sdk" "$rejected"; then
+              echo "::error::Could not move rejected Flutter SDK aside under $SDK_PATH."
+              exit 1
+            fi
+            if ! rm -rf "$rejected"; then
+              echo "::error::Could not remove rejected Flutter SDK copy at $rejected."
+              exit 1
+            fi
+          fi
+          echo "Local Flutter SDK not usable ($reason): removed the rejected copy; using the cache restore and download path."
         fi
         echo "hit=$hit" >> "$GITHUB_OUTPUT"
 
@@ -121,8 +159,9 @@ runs:
         path: ${{ steps.key.outputs.PUB-CACHE-PATH }}
         key: ${{ steps.key.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}
 
-    # setup.sh reuses a restored SDK (`bin/flutter` exists) and only downloads
-    # the archive when the cache missed.
+    # setup.sh only downloads the archive when `bin/flutter` is missing, so it
+    # reuses a restored SDK as is. A rejected local copy was removed by Verify;
+    # this step downloads when both the cache and the local copy missed.
     - uses: subosito/flutter-action@v2
       with:
         channel: ${{ inputs.channel }}
@@ -140,15 +179,28 @@ runs:
         SDK_CHANNEL: ${{ steps.key.outputs.CHANNEL }}
         SDK_VERSION: ${{ steps.key.outputs.VERSION }}
         SDK_ARCH: ${{ steps.key.outputs.ARCHITECTURE }}
+        PIN_CHANNEL: ${{ inputs.channel }}
+        PIN_VERSION: ${{ inputs.flutter-version }}
       run: |
         set -uo pipefail
         sdk="$SDK_PATH/flutter"
         rev="${SDK_KEY##*-}"
-        flutter --version --machine > /dev/null || { echo "::warning::flutter --version failed; local SDK not marked."; exit 0; }
         info="$sdk/bin/cache/flutter.version.json"
-        if [ "$(jq -r '.frameworkVersion' "$info")" = "$SDK_VERSION" ] \
+        if ! flutter --version --machine > /dev/null; then
+          echo "::error::flutter --version failed; installed SDK at $SDK_PATH is not trusted."
+          exit 1
+        fi
+        pin_ok=true
+        [ "$SDK_CHANNEL" = "$PIN_CHANNEL" ] || pin_ok=false
+        case "$PIN_VERSION" in
+          any|*.x) ;;
+          *) [ "$SDK_VERSION" = "$PIN_VERSION" ] || pin_ok=false ;;
+        esac
+        if [ "$pin_ok" = true ] && [ -f "$info" ] \
+          && [ "$(jq -r '.frameworkVersion' "$info")" = "$SDK_VERSION" ] \
           && [ "$(jq -r '.channel' "$info")" = "$SDK_CHANNEL" ] \
           && [ "$(jq -r '.frameworkRevision' "$info")" = "$rev" ] \
+          && [ -x "$sdk/bin/flutter" ] \
           && [ -x "$sdk/bin/cache/dart-sdk/bin/dart" ]; then
           tmp="$SDK_PATH/.wmr-sdk-verified.tmp.$$"
           if echo "$SDK_CHANNEL $SDK_VERSION $rev $SDK_ARCH" > "$tmp" && mv -f "$tmp" "$SDK_PATH/.wmr-sdk-verified"; then
@@ -158,5 +210,6 @@ runs:
             echo "::warning::Could not write the marker under $SDK_PATH; the next job takes the cache path again."
           fi
         else
-          echo "::warning::Installed SDK does not match the pin; local SDK not marked."
+          echo "::error::Installed SDK at $SDK_PATH does not match the pin; failing the job."
+          exit 1
         fi
