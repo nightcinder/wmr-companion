@@ -118,20 +118,32 @@ stream exclusion and readable before pairing.
 
 Field tables: WMR_Bridge `docs/PROTOCOL.md` ("Linux/Pi host bridge differences", merged in PR #238 at `b71cbb0`).
 
-## universal_ble 3.2.0 coverage
+## universal_ble 3.4.2 coverage
 
-Read from the 3.2.0 source in the pub cache, not from memory. The central-mode
-API surface this table names is unchanged from 3.1.2; 3.2.0's Android changes
-are fixes, not new calls — dropping one characteristic's subscription no longer
+Read from the 3.4.2 source and `CHANGELOG.md` in the pub cache, not from
+memory. Of the central-mode APIs this table names, only
+`characteristicValueStream` changed signature from 3.2.0 (it gained an optional
+`serviceId` filter in 3.4.0; callers omitting it, like `wmr_ble`, are
+unaffected). Changes across 3.3.0–3.4.2 relevant to this table are fixes and
+hardening: 3.4.0 tracks subscription state per characteristic instance, binds
+Android pending operations and callbacks to the submitting GATT client, rejects
+Android writes over 512 bytes with `invalidAttributeLength`, and deprecates
+`disconnect`'s `queueId` argument (disconnect now bypasses the queue and
+cancels unsent commands for the device with
+`UniversalBleErrorCode.operationCancelled`); 3.4.1 reports `deviceDisconnected`
+before lookup on disconnected devices and fixes Android `setNotifiable` error
+handling when a CCCD write throws; 3.4.2 is peripheral-mode fixes plus Windows
+skipping reserved HID over GATT service `0x1812` during discovery. The 3.2.0
+Android fixes remain (dropping one characteristic's subscription no longer
 disturbs another instance's, a service removal no longer breaks the client, and
-value updates without subscribers are no longer errors.
+value updates without subscribers are no longer errors).
 
 | Need | API | Notes |
 | --- | --- | --- |
 | MTU | `requestMtu(deviceId, mtu)` | Returns the value the stack reports afterwards; the transport records that, never the request. Android 13 and older: one request per connection; Android 14+: the stack drives the MTU, later requests are ignored. iOS/macOS: the app cannot request an MTU, the OS value comes back (and is only meaningful after service discovery, which the package does on demand). Windows/Linux: query only. Web: unsupported. |
 | Connection priority | `requestConnectionPriority(.., highPerformance)` | Android only; throws `notSupported` elsewhere, so the transport skips the call when `BleCapabilities.supportsConnectionPriorityApi` is false and `priorityRequested` stays null. When `skipHighPriorityForPiEndpoints` is true and `FF16` returns a `wmr_ble_endpoint` JSON document, the transport also skips this call so a Pi bridge keeps a `15–30 ms` interval (`priorityRequested` stays null). |
 | RSSI | `readRssi` | Read on demand in `connectionInfo`. |
-| Notifications | `subscribeNotifications`, `characteristicValueStream` | The value stream carries no timestamp; the transport stamps in its own listener. `onValueChange` has a platform timestamp, unused (not comparable across platforms, and the rule is to use our monotonic clock). 3.2.0 keeps each characteristic's subscription independent on Android, so the FF11–FF15 subscriptions do not disturb each other. |
+| Notifications | `subscribeNotifications`, `characteristicValueStream` | The value stream carries no timestamp; the transport stamps in its own listener. `onValueChange` has a platform timestamp, unused (not comparable across platforms, and the rule is to use our monotonic clock). Since 3.2.0 each characteristic's subscription is independent on Android, and since 3.4.0 subscription state and `characteristicValueStream` are scoped per characteristic instance (optional `serviceId`), so the FF11–FF15 subscriptions do not disturb each other. |
 | Permissions | `hasPermissions`, `requestPermissions` | Handled by the plugin: Android 12+ BLUETOOTH_SCAN/BLUETOOTH_CONNECT (and older location) are requested from the activity, based on what the manifest declares; iOS via CoreBluetooth authorization. `permission_handler` is not needed and not added. Needs an activity in the foreground; denial throws `UniversalBleException`. |
 | Bluetooth state | `getBluetoothAvailabilityState`, `availabilityStream` | Maps to `bluetoothOff` / `permissionDenied` (unauthorized) / `bluetoothUnavailable`. |
 | Connection interval | `onConnectionParametersChange` | Android API 26+ only, a global static callback fired when the stack reports an update. `connectionIntervalUs` describes only the current link of that device: it is null from the start of each connect attempt until a report for that device arrives on that link, and returns to null on disconnect, failed or cancelled connect and link loss. Reports for a device without a live or in-progress link are dropped. Always null on iOS, and typically null on Pi endpoints where high-priority is skipped. Not queryable on demand. |
