@@ -40,15 +40,50 @@ enum WmrWsAuthFailure {
   /// No answer arrived before the auth timeout. The daemon also closes with
   /// 4401 after five seconds; this is the local deadline.
   timeout,
+
+  /// The bridge did not offer challenge-response authentication over a
+  /// non-loopback plaintext link without explicit one-shot consent, so the
+  /// client refused to send the token.
+  unverifiedBridge,
+
+  /// The bridge answered `auth_ok` during a challenge exchange without
+  /// `version: 2` or without the valid HMAC-SHA256 server proof.
+  serverProofInvalid,
 }
 
 /// Authentication failed; `connect()` throws this instead of returning a
 /// half-open session.
 class WmrWsAuthException extends WmrWsException {
-  const WmrWsAuthException(this.failure, String message, {super.cause})
-    : super(message);
+  const WmrWsAuthException(
+    this.failure,
+    String message, {
+    this.usedChallenge = false,
+    this.host,
+    this.port,
+    this.bridgeId,
+    super.cause,
+  }) : super(message);
 
   final WmrWsAuthFailure failure;
+
+  /// Whether the failed authentication exchange used v2 challenge-response
+  /// rather than the legacy plaintext bearer-token message.
+  final bool usedChallenge;
+
+  /// Host of the endpoint that failed authentication, when known.
+  final String? host;
+
+  /// Port of the endpoint that failed authentication, when known.
+  final int? port;
+
+  /// Bridge id reported in `hello` or configured on the endpoint, when known.
+  final String? bridgeId;
+
+  /// Whether this failure means the bridge could not prove its identity
+  /// (no challenge offered, or invalid/missing server proof).
+  bool get isIdentityFailure =>
+      failure == WmrWsAuthFailure.unverifiedBridge ||
+      failure == WmrWsAuthFailure.serverProofInvalid;
 
   @override
   String toString() => 'WmrWsAuthException(${failure.name}): $message';

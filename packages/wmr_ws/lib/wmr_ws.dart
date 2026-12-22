@@ -12,6 +12,7 @@
 /// controllers.
 library;
 
+export 'src/wmr_ws_auth.dart';
 export 'src/wmr_ws_discovery.dart';
 export 'src/wmr_ws_endpoint.dart';
 export 'src/wmr_ws_exceptions.dart';

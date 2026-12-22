@@ -31,8 +31,11 @@ const String wmrWsMdnsServiceType = '_wmr-bridge._tcp.local';
 ///
 /// A reply is a hint, not authentication: it never carries the token. Callers
 /// that configure a token should put the reported `bridgeId` on
-/// [WmrWsEndpoint.bridgeId]; [WmrWsTransport.connect] then refuses to
-/// authenticate unless the WebSocket `hello` reports the same id.
+/// [WmrWsEndpoint.bridgeId]; [WmrWsTransport.connect] verifies that
+/// `hello.bridge_id` matches to bind the challenge transcript to the intended
+/// device, and requires v2 challenge-response proof verification to prove the
+/// bridge holds the token (never silently downgrading to a plaintext bearer
+/// token over non-loopback `ws`).
 ///
 /// Discovery is best-effort. A host with no network, a blocked broadcast or a
 /// disabled mDNS responder simply yields no endpoints; it does not throw.

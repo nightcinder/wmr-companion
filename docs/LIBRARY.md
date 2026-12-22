@@ -599,8 +599,12 @@ prefers TCP and falls back to BLE without closing the logical connection.
    group from an ephemeral port with the QU bit set. The caller never binds
    port 5353, so Android needs no `MulticastLock`.
 
-Both replies are hints. `WmrWsTransport.connect()` refuses to send a token
-unless the WebSocket `hello` reports the same `bridge_id`.
+Both replies are hints. `WmrWsTransport.connect()` checks that the WebSocket
+`hello` reports the same `bridge_id` to bind the challenge transcript to the
+intended device, authenticates both ends with HMAC-SHA256 challenge-response
+(`version: 2`) when offered, and refuses silent downgrade to the legacy
+plaintext token on non-loopback `ws://` without explicit one-shot user consent
+(host-tested only).
 
 ### Fallback state machine
 

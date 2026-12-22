@@ -16,13 +16,17 @@ class WmrWsHello {
     required this.hostname,
     this.bridgeId = '',
     required this.authRequired,
+    this.authMode,
+    this.authNonce,
+    bool? authNoncePresent,
     required Set<String> streams,
     required this.recordSize,
     required this.batchMax,
     required this.fragmentCapacity,
     this.upgradeCapable = false,
     this.upgradePreReleaseCapable = false,
-  }) : streams = Set.unmodifiable(streams);
+  }) : authNoncePresent = authNoncePresent ?? authNonce != null,
+       streams = Set.unmodifiable(streams);
 
   /// Parses a decoded JSON control message. Throws
   /// [WmrWsHandshakeException] when it is not a usable version 1 `hello`.
@@ -47,6 +51,9 @@ class WmrWsHello {
         if (item is String) streams.add(item);
       }
     }
+    final authMode = _optionalString(json['authMode'], 'authMode');
+    final authNoncePresent = json.containsKey('authNonce');
+    final authNonce = _optionalString(json['authNonce'], 'authNonce');
     return WmrWsHello(
       protocol: protocol,
       transport: transport,
@@ -55,6 +62,9 @@ class WmrWsHello {
       hostname: _string(json['hostname'], 'hostname', ''),
       bridgeId: _string(json['bridge_id'], 'bridge_id', ''),
       authRequired: json['authRequired'] == true,
+      authMode: authMode,
+      authNonce: authNonce,
+      authNoncePresent: authNoncePresent,
       streams: streams,
       recordSize: _int(json['recordSize'], 'recordSize', 56),
       batchMax: _int(json['batchMax'], 'batchMax', 9),
@@ -82,9 +92,23 @@ class WmrWsHello {
   /// that predates discovery.
   final String bridgeId;
 
-  /// When true the daemon closes the socket after five seconds unless
-  /// `{"type":"auth","token":...}` arrives.
+  /// When true the daemon closes the socket after five seconds unless an
+  /// `auth` exchange completes.
   final bool authRequired;
+
+  /// Authentication mode announced by the daemon (`"challenge"`, `"token"`,
+  /// or null when omitted by an older daemon). Unauthenticated on its own;
+  /// only a verified challenge server proof authenticates the bridge.
+  final String? authMode;
+
+  /// Single-use 32-byte server challenge nonce (64 lowercase hex characters),
+  /// present when `authMode` is `"challenge"`.
+  final String? authNonce;
+
+  /// Whether the `authNonce` key was present in the raw `hello` JSON, even if
+  /// its value was null, so malformed values are rejected rather than treated
+  /// as omitted.
+  final bool authNoncePresent;
 
   /// `raw`, `decoded`, `batched` — the streams `discoverServices` reports.
   final Set<String> streams;
@@ -120,6 +144,12 @@ class WmrWsHello {
 
   static String _string(Object? value, String field, String fallback) {
     if (value == null) return fallback;
+    if (value is String) return value;
+    throw WmrWsHandshakeException('hello.$field is not a string');
+  }
+
+  static String? _optionalString(Object? value, String field) {
+    if (value == null) return null;
     if (value is String) return value;
     throw WmrWsHandshakeException('hello.$field is not a string');
   }

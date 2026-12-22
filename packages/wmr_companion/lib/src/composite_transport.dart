@@ -11,6 +11,21 @@ import 'link_timeline.dart';
 /// Which leg of a [CompositeBleTransport] currently carries a bridge.
 enum CompositeLeg { tcp, ble }
 
+/// Typed description of a Wi-Fi endpoint that refused to prove its identity
+/// because it did not offer challenge-response authentication over a
+/// non-loopback plaintext link.
+class UnverifiedBridgeRefusal {
+  const UnverifiedBridgeRefusal({
+    required this.host,
+    required this.port,
+    this.bridgeId,
+  });
+
+  final String host;
+  final int port;
+  final String? bridgeId;
+}
+
 /// Snapshot of a route's BLE fallback candidate readiness.
 class BleFallbackReadiness {
   const BleFallbackReadiness({
@@ -106,6 +121,7 @@ class CompositeBleTransport implements BleTransport {
     this.onTokenLearned,
     this.onTokenInvalidated,
     this.onTokenMismatch,
+    this.onUnverifiedBridge,
     this.onNotifyUnsupported,
     this.authRetryBackoff = const Duration(seconds: 4),
     this.authRetryBackoffMax = const Duration(seconds: 60),
@@ -266,6 +282,12 @@ class CompositeBleTransport implements BleTransport {
   /// prompt the user (token mismatch). Wi-Fi upgrade stops until a new BLE
   /// session or a landed dial resets it. Exceptions are swallowed.
   final void Function(String bridgeId)? onTokenMismatch;
+
+  /// Called during an explicit [connect] dial when TCP fails with
+  /// [WmrWsAuthFailure.unverifiedBridge], even when BLE fallback then carries
+  /// the session. Never called from background upgrade probes or failover
+  /// recovery. Exceptions are swallowed.
+  final void Function(UnverifiedBridgeRefusal refusal)? onUnverifiedBridge;
 
   /// Called when the bridge refuses notifications on a characteristic
   /// (`org.bluez.Error.NotSupported`, a Pi in provisioning-only BLE mode).
@@ -568,6 +590,10 @@ class CompositeBleTransport implements BleTransport {
         } catch (error, stackTrace) {
           tcpError = error;
           tcpStack = stackTrace;
+          if (error is WmrWsAuthException &&
+              error.failure == WmrWsAuthFailure.unverifiedBridge) {
+            _notifyUnverifiedBridge(error, route, deviceId);
+          }
         }
       }
 
@@ -969,10 +995,14 @@ class CompositeBleTransport implements BleTransport {
         _rememberBridge(route, tcp.helloFor(id)?.bridgeId);
         return id;
       } on TimeoutException {
-        lastError = TimeoutException(
+        final timeoutError = TimeoutException(
           'TCP connect to $id took longer than ${slice.inMilliseconds} ms',
           slice,
         );
+        if (_shouldReplaceTcpError(lastError, timeoutError)) {
+          lastError = timeoutError;
+          lastStack = StackTrace.current;
+        }
         // The budget is authoritative: the slice expired, so this attempt is
         // abandoned now. A transport hands a later dial the same in-flight
         // session, and one left open would make every following tick join it
@@ -993,11 +1023,19 @@ class CompositeBleTransport implements BleTransport {
             // The abandoned session may already be gone.
           }
         }
+        // If an earlier host on a multi-host endpoint already failed with an
+        // identity or auth refusal before a later host timed out, surface that
+        // refusal instead of letting the timeout hide it.
+        final priorAuth = tcp.lastAuthFailureFor(id);
+        if (priorAuth != null && _shouldReplaceTcpError(lastError, priorAuth)) {
+          lastError = priorAuth;
+          lastStack = StackTrace.current;
+        }
       } catch (error, stackTrace) {
-        // An auth refusal outranks a later candidate's timeout: it is the
-        // one the caller must not blindly retry.
-        if (lastError is! WmrWsAuthException ||
-            lastError.failure == WmrWsAuthFailure.timeout) {
+        if (route.tcpDials[id] == dial) route.tcpDials.remove(id);
+        // An identity or auth refusal outranks a later candidate's timeout or
+        // connection error so an unreachable last host cannot hide it.
+        if (_shouldReplaceTcpError(lastError, error)) {
           lastError = error;
           lastStack = stackTrace;
         }
@@ -1241,6 +1279,8 @@ class CompositeBleTransport implements BleTransport {
       rethrow;
     }
     route.lastWorkingTcpDeviceId = tcpId;
+    route.resetAuthBackoff();
+    route.resetIdentityBackoff();
     _stopUpgrade(route);
     _setState(route, BleConnectionState.connected);
     _notifyReadiness(route.deviceId);
@@ -1732,6 +1772,10 @@ class CompositeBleTransport implements BleTransport {
     if (route.tokenMismatch) return;
     final backoffUntil = route.authBackoffUntilUs;
     if (backoffUntil != null && clock.nowUs < backoffUntil) return;
+    final identityBackoffUntil = route.identityBackoffUntilUs;
+    if (identityBackoffUntil != null && clock.nowUs < identityBackoffUntil) {
+      return;
+    }
     route.upgrading = true;
     final candidates = route.tcpCandidates.length;
     var landed = false;
@@ -1780,10 +1824,22 @@ class CompositeBleTransport implements BleTransport {
       outcome = 'landed';
       landed = true;
       route.resetAuthBackoff();
+      route.resetIdentityBackoff();
     } on WmrWsAuthException catch (error) {
-      if (error.failure != WmrWsAuthFailure.timeout) {
-        outcome = 'auth_failed';
-        await _onUpgradeAuthRefused(route);
+      switch (error.failure) {
+        case WmrWsAuthFailure.timeout:
+          break;
+        case WmrWsAuthFailure.unverifiedBridge:
+        case WmrWsAuthFailure.serverProofInvalid:
+          outcome = 'identity_failed';
+          _onUpgradeIdentityFailed(route);
+        case WmrWsAuthFailure.rejected:
+        case WmrWsAuthFailure.noToken:
+          outcome = 'auth_failed';
+          await _onUpgradeAuthRefused(
+            route,
+            usedChallenge: error.usedChallenge,
+          );
       }
     } catch (_) {
       // Stay on BLE; the re-arm below paces the next attempt.
@@ -1814,7 +1870,7 @@ class CompositeBleTransport implements BleTransport {
       return;
     }
     if (route.active != _Lane.ble) return;
-    if (route.authFailures > 0) return;
+    if (route.authFailures > 0 || route.identityFailures > 0) return;
     if (upgradeInterval <= Duration.zero) return;
     if (upgradeRetryDelay <= Duration.zero) return;
     final until = route.fastRetryUntilUs;
@@ -1942,14 +1998,37 @@ class CompositeBleTransport implements BleTransport {
     }
   }
 
-  /// A Wi-Fi upgrade dial was refused with `auth_failed` / 4401. Drop the
-  /// cached token, re-read FF13 over BLE (the link is on BLE here), and
-  /// retry at once only when it supplied a different token; otherwise back
-  /// off exponentially and, past [authMaxAttempts], flag a token mismatch.
-  Future<void> _onUpgradeAuthRefused(_Route route) async {
+  /// A Wi-Fi upgrade dial failed bridge identity verification
+  /// (`unverifiedBridge` or `serverProofInvalid`). Back off using the
+  /// dedicated identity counter without ever invalidating the saved token or
+  /// raising a token-mismatch prompt.
+  void _onUpgradeIdentityFailed(_Route route) {
+    route.identityFailures++;
+    var waitUs = authRetryBackoff.inMicroseconds;
+    final maxUs = authRetryBackoffMax.inMicroseconds;
+    if (waitUs > 0 && maxUs > 0) {
+      for (var i = 1; i < route.identityFailures && waitUs < maxUs; i++) {
+        waitUs *= 2;
+      }
+      if (waitUs > maxUs) waitUs = maxUs;
+      route.identityBackoffUntilUs = clock.nowUs + waitUs;
+    }
+  }
+
+  /// A Wi-Fi upgrade dial was refused with `auth_failed` / 4401. In a legacy
+  /// token exchange, drop the cached token; in a challenge exchange, keep the
+  /// saved token intact (rate limiting or a look-alike can also return
+  /// `auth_failed`). Re-read FF13 over encrypted BLE (the link is on BLE
+  /// here) and replace the token only when FF13 supplies a different one;
+  /// otherwise back off exponentially and, past [authMaxAttempts], flag a
+  /// token mismatch.
+  Future<void> _onUpgradeAuthRefused(
+    _Route route, {
+    required bool usedChallenge,
+  }) async {
     route.authFailures++;
     final bridgeId = route.bridgeId ?? route.learnedEndpoint?.bridgeId;
-    if (bridgeId != null && bridgeId.isNotEmpty) {
+    if (!usedChallenge && bridgeId != null && bridgeId.isNotEmpty) {
       try {
         onTokenInvalidated?.call(
           bridgeId,
@@ -1988,6 +2067,47 @@ class CompositeBleTransport implements BleTransport {
     var wait = authRetryBackoff * (1 << (route.authFailures - 1));
     if (wait > authRetryBackoffMax) wait = authRetryBackoffMax;
     route.authBackoffUntilUs = clock.nowUs + wait.inMicroseconds;
+  }
+
+  void _notifyUnverifiedBridge(
+    WmrWsAuthException error,
+    _Route route,
+    String deviceId,
+  ) {
+    final callback = onUnverifiedBridge;
+    if (callback == null) return;
+    final endpoint = tcp.endpointFor(deviceId);
+    final host = error.host ?? endpoint?.host;
+    if (host == null || host.isEmpty) return;
+    final port = error.port ?? endpoint?.port ?? wmrWsDefaultPort;
+    final rawBridgeId = error.bridgeId ?? route.bridgeId ?? endpoint?.bridgeId;
+    final bridgeId = rawBridgeId != null && rawBridgeId.isNotEmpty
+        ? rawBridgeId
+        : null;
+    try {
+      callback(
+        UnverifiedBridgeRefusal(host: host, port: port, bridgeId: bridgeId),
+      );
+    } catch (_) {}
+  }
+
+  static int _tcpErrorPriority(Object error) {
+    if (error is WmrWsAuthException) {
+      if (error.isIdentityFailure) return 3;
+      if (error.failure != WmrWsAuthFailure.timeout) return 2;
+      return 0;
+    }
+    if (error is WmrWsHandshakeException) return 1;
+    return 0;
+  }
+
+  static bool _shouldReplaceTcpError(Object? current, Object next) {
+    if (current == null) return true;
+    final currentPriority = _tcpErrorPriority(current);
+    final nextPriority = _tcpErrorPriority(next);
+    if (nextPriority > currentPriority) return true;
+    if (nextPriority < currentPriority) return false;
+    return currentPriority == 0;
   }
 
   Future<String?> _readBleToken(String bleId) async {
@@ -2197,10 +2317,21 @@ class _Route {
   String? lastToken;
   _LanEndpoint? learnedEndpoint;
 
+  /// Consecutive Wi-Fi dials that failed bridge identity verification
+  /// (`unverifiedBridge` or `serverProofInvalid`), and the back-off deadline
+  /// they drive. Never triggers [tokenMismatch]; reset by a proven connect.
+  int identityFailures = 0;
+  int? identityBackoffUntilUs;
+
   void resetAuthBackoff() {
     authFailures = 0;
     authBackoffUntilUs = null;
     tokenMismatch = false;
+  }
+
+  void resetIdentityBackoff() {
+    identityFailures = 0;
+    identityBackoffUntilUs = null;
   }
 
   /// The pending fast re-arm of the next upgrade attempt, armed when a dial

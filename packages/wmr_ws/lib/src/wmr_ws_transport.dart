@@ -7,6 +7,7 @@ import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/protocol/echo.dart';
 import 'package:wmr_core/protocol/gatt.dart';
 
+import 'wmr_ws_auth.dart';
 import 'wmr_ws_discovery.dart';
 import 'wmr_ws_endpoint.dart';
 import 'wmr_ws_exceptions.dart';
@@ -88,9 +89,11 @@ class WmrWsTransport implements BleTransport {
     this.queueSize = 512,
     WmrWsDiscovery? discovery,
     bool enableDiscovery = false,
+    String Function()? clientNonceGenerator,
   }) : clock = clock ?? MonotonicClock(),
        _customConnector = connector,
        _discovery = discovery ?? (enableDiscovery ? WmrWsDiscovery() : null),
+       _clientNonceGenerator = clientNonceGenerator ?? generateWmrWsAuthNonce,
        _endpoints = List.unmodifiable(endpoints) {
     for (final endpoint in _endpoints) {
       final id = endpoint.resolvedDeviceId;
@@ -150,8 +153,11 @@ class WmrWsTransport implements BleTransport {
 
   final WmrWsConnector? _customConnector;
   final WmrWsDiscovery? _discovery;
+  final String Function() _clientNonceGenerator;
   final List<WmrWsEndpoint> _endpoints;
   final Map<String, WmrWsEndpoint> _byDeviceId = {};
+  final Set<String> _oneShotLegacyConsent = {};
+  final Map<String, WmrWsAuthException> _lastAuthFailure = {};
 
   /// Endpoints yielded by the most recent discovery pass. Kept apart from
   /// [_byDeviceId] so a later scan can replace them instead of mistaking them
@@ -219,9 +225,11 @@ class WmrWsTransport implements BleTransport {
       return existing.ready.future;
     }
     existing?.teardown();
+    _lastAuthFailure.remove(deviceId);
 
     // A discovered bridge may answer on several interfaces. Try them in the
-    // order discovery reported; only the last failure is surfaced.
+    // order discovery reported; an identity or auth refusal outranks timeouts
+    // and connection errors so an unreachable last host cannot hide it.
     Object? lastError;
     StackTrace? lastStackTrace;
     var cancelledByCaller = false;
@@ -231,10 +239,20 @@ class WmrWsTransport implements BleTransport {
         break;
       }
       final candidate = endpoint.forHost(host);
-      final session = _WmrWsSession(deviceId, candidate)
-        // A failed attempt is not a disconnect while another host is waiting;
-        // only the exhausted loop, or a failure after connect, reports one.
-        ..suppressDisconnectState = true;
+      final allowLegacyToken = _consumeLegacyConsent(
+        candidate.host,
+        candidate.port,
+      );
+      final session =
+          _WmrWsSession(
+              deviceId,
+              candidate,
+              allowLegacyToken: allowLegacyToken,
+              clientNonceGenerator: _clientNonceGenerator,
+            )
+            // A failed attempt is not a disconnect while another host is waiting;
+            // only the exhausted loop, or a failure after connect, reports one.
+            ..suppressDisconnectState = true;
       _sessions[deviceId] = session;
       _setState(deviceId, BleConnectionState.connecting);
 
@@ -286,13 +304,22 @@ class WmrWsTransport implements BleTransport {
         );
         // A later socket failure is terminal and must report `disconnected`.
         session.suppressDisconnectState = false;
+        _lastAuthFailure.remove(deviceId);
         _setState(deviceId, BleConnectionState.connected);
         return;
       } catch (error, stackTrace) {
-        lastError = error;
-        lastStackTrace = stackTrace;
         if (session.cancelledByDisconnect || _disposed) {
           cancelledByCaller = true;
+        }
+        if (_shouldReplaceConnectError(lastError, error)) {
+          lastError = error;
+          lastStackTrace = stackTrace;
+        }
+        if (error is WmrWsAuthException) {
+          final existingFailure = _lastAuthFailure[deviceId];
+          if (_shouldReplaceConnectError(existingFailure, error)) {
+            _lastAuthFailure[deviceId] = error;
+          }
         }
         session.teardown();
         if (identical(_sessions[deviceId], session)) {
@@ -538,6 +565,54 @@ class WmrWsTransport implements BleTransport {
     _byDeviceId[id] = endpoint;
   }
 
+  /// Grants one-shot consent to send the legacy plaintext bearer token on the
+  /// very next dial of [host]:[port].
+  ///
+  /// Consumed by the first dial attempt of that exact address, whatever the
+  /// outcome. Never inherited by another host of the same bridge, a reconnect,
+  /// a failover, or an upgrade probe.
+  void allowLegacyTokenOnce(String host, int port) {
+    _oneShotLegacyConsent.add(_legacyConsentKey(host, port));
+  }
+
+  /// Drops any unconsumed one-shot legacy token consent.
+  void clearLegacyTokenConsent() {
+    _oneShotLegacyConsent.clear();
+  }
+
+  /// Highest-priority authentication failure recorded during the latest
+  /// [connect] attempt for [deviceId], or null when none occurred (or after a
+  /// successful connect). Allows callers that cancel an in-flight multi-host
+  /// dial on timeout to still observe an earlier host's identity refusal
+  /// without waiting.
+  WmrWsAuthException? lastAuthFailureFor(String deviceId) =>
+      _lastAuthFailure[deviceId];
+
+  bool _consumeLegacyConsent(String host, int port) =>
+      _oneShotLegacyConsent.remove(_legacyConsentKey(host, port));
+
+  static String _legacyConsentKey(String host, int port) =>
+      '${normalizeWmrWsHost(host)}:$port';
+
+  static int _connectErrorPriority(Object error) {
+    if (error is WmrWsAuthException) {
+      if (error.isIdentityFailure) return 3;
+      if (error.failure != WmrWsAuthFailure.timeout) return 2;
+      return 0;
+    }
+    if (error is WmrWsHandshakeException) return 1;
+    return 0;
+  }
+
+  static bool _shouldReplaceConnectError(Object? current, Object next) {
+    if (current == null) return true;
+    final currentPriority = _connectErrorPriority(current);
+    final nextPriority = _connectErrorPriority(next);
+    if (nextPriority > currentPriority) return true;
+    if (nextPriority < currentPriority) return false;
+    return currentPriority == 0;
+  }
+
   @override
   Future<void> dispose() async {
     if (_disposed) return;
@@ -729,6 +804,10 @@ class WmrWsTransport implements BleTransport {
           ? WmrWsAuthException(
               WmrWsAuthFailure.rejected,
               'the daemon closed the socket before authentication',
+              usedChallenge: session.authUsedChallenge,
+              host: session.endpoint.host,
+              port: session.endpoint.port,
+              bridgeId: session.effectiveBridgeId,
               cause: closeCode,
             )
           : WmrWsClosedException(
@@ -776,10 +855,17 @@ class _PendingControl {
 }
 
 class _WmrWsSession {
-  _WmrWsSession(this.deviceId, this.endpoint) : ready = Completer<void>();
+  _WmrWsSession(
+    this.deviceId,
+    this.endpoint, {
+    required this.allowLegacyToken,
+    required this._clientNonceGenerator,
+  }) : ready = Completer<void>();
 
   final String deviceId;
   final WmrWsEndpoint endpoint;
+  final bool allowLegacyToken;
+  final String Function() _clientNonceGenerator;
 
   final Completer<void> ready;
   WebSocket? socket;
@@ -787,6 +873,8 @@ class _WmrWsSession {
   WmrWsHello? hello;
 
   _SessionPhase phase = _SessionPhase.connecting;
+  bool _authUsedChallenge = false;
+  String? _expectedServerProof;
   bool _closing = false;
   bool cancelledByDisconnect = false;
   void Function()? onCancelConnect;
@@ -853,6 +941,14 @@ class _WmrWsSession {
   bool suppressDisconnectState = false;
 
   bool get authWasPending => phase == _SessionPhase.awaitingAuth;
+
+  bool get authUsedChallenge => _authUsedChallenge;
+
+  String? get effectiveBridgeId {
+    final helloId = hello?.bridgeId;
+    if (helloId != null && helloId.isNotEmpty) return helloId;
+    return endpoint.bridgeId;
+  }
 
   WmrWsHello? get helloOrNull => hello;
 
@@ -989,7 +1085,7 @@ class _WmrWsSession {
     } on FormatException catch (error) {
       unexpectedMessages++;
       if (!ready.isCompleted) {
-        _completeReadyError(
+        fail(
           WmrWsHandshakeException(
             'malformed JSON from the daemon',
             cause: error,
@@ -1007,10 +1103,10 @@ class _WmrWsSession {
         try {
           _onHello(decoded);
         } on WmrWsException catch (error) {
-          _completeReadyError(error);
+          fail(error);
         }
       case 'auth_ok':
-        _onAuthOk();
+        _onAuthOk(decoded);
       case 'error':
         _onError(decoded);
       case 'subscribed':
@@ -1035,7 +1131,7 @@ class _WmrWsSession {
     if (expectedBridgeId != null &&
         expectedBridgeId.isNotEmpty &&
         parsed.bridgeId != expectedBridgeId) {
-      _completeReadyError(
+      fail(
         WmrWsHandshakeException(
           'bridge id mismatch: ${endpoint.uri} was discovered as '
           '"$expectedBridgeId" but its hello reports '
@@ -1049,31 +1145,107 @@ class _WmrWsSession {
       _helloTimer?.cancel();
       _helloTimer = null;
       if (parsed.authRequired) {
-        final token = endpoint.token;
-        if (token == null) {
-          _completeReadyError(
-            const WmrWsAuthException(
-              WmrWsAuthFailure.noToken,
-              'the daemon requires a token but the endpoint has none',
+        if ((parsed.authNonce != null &&
+                !isValidWmrWsAuthNonce(parsed.authNonce!)) ||
+            (parsed.authNoncePresent && parsed.authNonce == null)) {
+          fail(
+            const WmrWsHandshakeException(
+              'hello.authNonce is malformed: expected 64 lowercase hex '
+              'characters',
             ),
           );
           return;
         }
-        phase = _SessionPhase.awaitingAuth;
-        _authTimer?.cancel();
-        _authTimer = Timer(_authTimeout, () {
-          _completeReadyError(
-            const WmrWsAuthException(
-              WmrWsAuthFailure.timeout,
-              'no auth_ok within the auth timeout',
+        final token = endpoint.token;
+        if (token == null || token.isEmpty) {
+          fail(
+            WmrWsAuthException(
+              WmrWsAuthFailure.noToken,
+              'the daemon requires a token but the endpoint has none',
+              host: endpoint.host,
+              port: endpoint.port,
+              bridgeId: effectiveBridgeId,
             ),
           );
-        });
+          return;
+        }
+        if (parsed.authMode == wmrWsAuthModeChallenge &&
+            parsed.authNonce != null) {
+          if (parsed.bridgeId.isEmpty) {
+            fail(
+              const WmrWsHandshakeException(
+                'hello.bridge_id is required for challenge authentication',
+              ),
+            );
+            return;
+          }
+          final clientNonce = _clientNonceGenerator();
+          final clientProof = computeWmrWsClientProof(
+            token: token,
+            bridgeId: parsed.bridgeId,
+            serverNonce: parsed.authNonce!,
+            clientNonce: clientNonce,
+          );
+          _expectedServerProof = computeWmrWsServerProof(
+            token: token,
+            bridgeId: parsed.bridgeId,
+            clientNonce: clientNonce,
+            serverNonce: parsed.authNonce!,
+          );
+          _authUsedChallenge = true;
+          phase = _SessionPhase.awaitingAuth;
+          _startAuthTimer();
+          _sendJson({
+            'type': 'auth',
+            'version': wmrWsAuthProtocolVersion,
+            'bridge_id': parsed.bridgeId,
+            'clientNonce': clientNonce,
+            'proof': clientProof,
+          });
+          return;
+        }
+        final canSendLegacy =
+            isLoopbackHost(endpoint.host) ||
+            endpoint.secure ||
+            allowLegacyToken;
+        if (!canSendLegacy) {
+          fail(
+            WmrWsAuthException(
+              WmrWsAuthFailure.unverifiedBridge,
+              'bridge at ${endpoint.host}:${endpoint.port} cannot prove its '
+              'identity',
+              host: endpoint.host,
+              port: endpoint.port,
+              bridgeId: effectiveBridgeId,
+            ),
+          );
+          return;
+        }
+        _authUsedChallenge = false;
+        _expectedServerProof = null;
+        phase = _SessionPhase.awaitingAuth;
+        _startAuthTimer();
         _sendJson({'type': 'auth', 'token': token});
       } else {
         _completeReady();
       }
     }
+  }
+
+  void _startAuthTimer() {
+    _authTimer?.cancel();
+    _authTimer = Timer(_authTimeout, () {
+      fail(
+        WmrWsAuthException(
+          WmrWsAuthFailure.timeout,
+          'no auth_ok within the auth timeout',
+          usedChallenge: _authUsedChallenge,
+          host: endpoint.host,
+          port: endpoint.port,
+          bridgeId: effectiveBridgeId,
+        ),
+      );
+    });
   }
 
   /// The transport's auth timeout, copied here so the session timer does not
@@ -1088,10 +1260,35 @@ class _WmrWsSession {
     _requestTimeout = request;
   }
 
-  void _onAuthOk() {
+  void _onAuthOk(Map<String, Object?> json) {
     if (phase != _SessionPhase.awaitingAuth || isClosed) return;
     _authTimer?.cancel();
     _authTimer = null;
+    if (_authUsedChallenge) {
+      final expected = _expectedServerProof;
+      _expectedServerProof = null;
+      final version = json['version'];
+      final proof = json['proof'];
+      final valid =
+          version == wmrWsAuthProtocolVersion &&
+          proof is String &&
+          expected != null &&
+          isValidWmrWsAuthNonce(proof) &&
+          constantTimeEquals(proof, expected);
+      if (!valid) {
+        fail(
+          WmrWsAuthException(
+            WmrWsAuthFailure.serverProofInvalid,
+            'the bridge did not return a valid server proof',
+            usedChallenge: true,
+            host: endpoint.host,
+            port: endpoint.port,
+            bridgeId: effectiveBridgeId,
+          ),
+        );
+        return;
+      }
+    }
     _completeReady();
   }
 
@@ -1102,11 +1299,6 @@ class _WmrWsSession {
     if (!ready.isCompleted) ready.complete();
   }
 
-  void _completeReadyError(WmrWsException error) {
-    if (ready.isCompleted) return;
-    ready.completeError(error);
-  }
-
   // ---- control messages -------------------------------------------------
 
   void _onError(Map<String, Object?> json) {
@@ -1115,8 +1307,15 @@ class _WmrWsSession {
         ? json['message']! as String
         : 'the daemon reported $code';
     if (code == 'auth_failed') {
-      _completeReadyError(
-        WmrWsAuthException(WmrWsAuthFailure.rejected, message),
+      fail(
+        WmrWsAuthException(
+          WmrWsAuthFailure.rejected,
+          message,
+          usedChallenge: _authUsedChallenge,
+          host: endpoint.host,
+          port: endpoint.port,
+          bridgeId: effectiveBridgeId,
+        ),
       );
       return;
     }
@@ -1393,11 +1592,13 @@ class _WmrWsSession {
   // ---- data -------------------------------------------------------------
 
   void onBinary(List<int> data, int receivedAtUs) {
-    payloadMessages++;
-    if (isReady) {
-      _hasPayloadTraffic = true;
-      _armSilenceTimer();
+    if (!isReady) {
+      unexpectedMessages++;
+      return;
     }
+    payloadMessages++;
+    _hasPayloadTraffic = true;
+    _armSilenceTimer();
     final characteristic = dispatchingCharacteristic;
     final sink = characteristic == null ? null : _payloadSinks[characteristic];
     if (sink == null || sink.isClosed) {

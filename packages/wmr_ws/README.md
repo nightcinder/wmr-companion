@@ -55,8 +55,13 @@ final transport = WmrWsTransport(
 set; it never binds port 5353, so a unicast mDNS reply works on Android without
 a `MulticastLock`. Both replies are hints: they never carry the token. A
 discovered `WmrWsEndpoint` records the reply's stable `bridgeId`, and
-`connect()` refuses to send a token unless the WebSocket `hello` reports the
-same `bridge_id`. `scan()` yields the configured endpoints first, then one entry
+`connect()` checks that the WebSocket `hello` reports the same `bridge_id` to
+bind the challenge transcript to the intended device. Because `bridge_id` is
+public, matching it alone does not authenticate the bridge: `connect()` uses
+mutual HMAC-SHA256 challenge-response (`version: 2`, keeping the token off the
+wire) when offered and refuses silent downgrade to the legacy plaintext token
+over non-loopback `ws://` without explicit one-shot user consent (host-tested
+only). `scan()` yields the configured endpoints first, then one entry
 per discovered bridge: replies that share a `bridgeId` collapse into a single
 `WmrWsEndpoint` whose `hosts` list holds every interface address, and
 `connect()` tries those hosts in order. Static `WmrWsEndpoint` host/port entries
@@ -67,7 +72,7 @@ remain supported as an override.
 | `BleTransport` | Wi-Fi |
 | --- | --- |
 | endpoint | `ws://<host>:8765/wmr`, `Sec-WebSocket-Protocol: wmr-wifi-v1` |
-| `connect` | socket, then the daemon's `hello`; if `authRequired`, `auth` within five seconds or it closes with 4401 |
+| `connect` | socket, then the daemon's `hello`; if `authRequired`, mutual HMAC-SHA256 `version: 2` challenge-response (or legacy token only on loopback, `wss://`, or explicit one-shot consent) within five seconds or it closes with 4401 |
 | `discoverServices` | FF10 synthesized from `hello.streams` (`raw`→FF11, `decoded`→FF12, `batched`→FF14), plus FF15 and FF16 |
 | `subscribe` | `subscribe` with the stream name; `stream_active` becomes `BleStreamException` / `BleStreamFaultKind.otherStreamActive` |
 | `unsubscribe` | `{"type":"unsubscribe"}`; switching streams unsubscribes first, like zeroing the old CCC |

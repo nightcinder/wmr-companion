@@ -9,7 +9,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:wmr_ble/wmr_ble.dart';
 import 'package:wmr_companion/wmr_companion.dart'
-    show CompositeBleTransport, CompositeLeg;
+    show CompositeBleTransport, CompositeLeg, UnverifiedBridgeRefusal;
 import 'package:wmr_core/ble/ble_transport.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
 import 'package:wmr_core/protocol/gatt.dart';
@@ -226,6 +226,8 @@ final compositeWifiTransportFactoryProvider =
           onTokenLearned: (bridgeId, hosts, port, token) =>
               _saveLearnedToken(ref, bridgeId, hosts, port, token),
           onTokenMismatch: (bridgeId) => _reportTokenMismatch(ref, bridgeId),
+          onUnverifiedBridge: (refusal) =>
+              _reportUnverifiedBridge(ref, refusal),
           onNotifyUnsupported: (deviceId, characteristicUuid) =>
               _reportNotifyUnsupported(ref, deviceId, characteristicUuid),
         );
@@ -267,6 +269,11 @@ void _saveLearnedToken(
 void _reportTokenMismatch(Ref ref, String bridgeId) {
   if (!ref.mounted) return;
   ref.read(realDeviceProvider.notifier).reportTokenMismatch(bridgeId);
+}
+
+void _reportUnverifiedBridge(Ref ref, UnverifiedBridgeRefusal refusal) {
+  if (!ref.mounted) return;
+  ref.read(realDeviceProvider.notifier).reportUnverifiedBridge(refusal);
 }
 
 void _reportNotifyUnsupported(
@@ -332,8 +339,34 @@ String wifiFailureMessage(Object error) => switch (error) {
         '/etc/wmr-bridge/token on the Pi.',
   WmrWsAuthException(failure: WmrWsAuthFailure.timeout) =>
     'The bridge did not answer authentication. Check the token and retry.',
+  WmrWsAuthException(failure: WmrWsAuthFailure.unverifiedBridge) =>
+    'This bridge cannot prove its identity over Wi-Fi. Update the bridge '
+        'software on the Pi (Bluetooth still works).',
+  WmrWsAuthException(failure: WmrWsAuthFailure.serverProofInvalid) =>
+    'This bridge failed to prove its identity over Wi-Fi. Update the bridge '
+        'software on the Pi or check that this is your bridge '
+        '(Bluetooth still works).',
   _ => '$error',
 };
+
+/// One-shot user confirmation request raised when an explicit Connect tap
+/// reaches a Wi-Fi bridge that did not offer challenge-response
+/// authentication. Never persisted and never set by automatic paths.
+class LegacyBridgeConsentRequest {
+  const LegacyBridgeConsentRequest({
+    required this.host,
+    required this.port,
+    this.bridgeId,
+    this.path,
+    this.name,
+  });
+
+  final String host;
+  final int port;
+  final String? bridgeId;
+  final String? path;
+  final String? name;
+}
 
 /// What the Connect screen shows for an in-app bridge upgrade.
 enum BridgeUpgradePhase { idle, sending, restarting, busy, failed }
@@ -474,6 +507,7 @@ class RealDeviceState {
     this.bridgeUpgrade = const BridgeUpgradeState.idle(),
     this.bridgeUpgradeCapable = false,
     this.bridgeUpgradePreReleaseCapable = false,
+    this.pendingLegacyConsent,
   }) : _primaryDeviceId = deviceId;
 
   final BleLinkStatus status;
@@ -525,6 +559,10 @@ class RealDeviceState {
   /// Whether the daemon also advertised `upgradePreReleaseCapable`, so an
   /// in-app request can install a pre-release instead of the stable channel.
   final bool bridgeUpgradePreReleaseCapable;
+
+  /// Pending one-shot legacy-auth confirmation for the Connect screen, set
+  /// only when a user-initiated Connect tap hits an unverified bridge.
+  final LegacyBridgeConsentRequest? pendingLegacyConsent;
 
   /// Requested stream and its fault, from the service. Null before connect.
   final ModeState? mode;
@@ -724,6 +762,10 @@ class RealDeviceController extends Notifier<RealDeviceState> {
   final Map<String, String> _notifyUnsupportedMessages = {};
   final Map<String, String> _tokenMismatchMessages = {};
   String? _globalTokenMismatchMessage;
+  bool _acceptLegacyConsentForCurrentTap = false;
+  bool _legacyConsentCapturedForTap = false;
+  String? _currentTapPath;
+  String? _currentTapName;
 
   WifiLink? _wifiLink;
   BleTransport? _wifiTransport;
@@ -1005,6 +1047,34 @@ class RealDeviceController extends Notifier<RealDeviceState> {
       _tokenMismatchMessages[id] = message;
       _refreshDeviceStatus(id);
     }
+  }
+
+  /// Records a typed unverified-bridge refusal from a composite Wi-Fi dial,
+  /// setting [RealDeviceState.pendingLegacyConsent] only when the refusal
+  /// belongs to an explicit user Connect tap.
+  void reportUnverifiedBridge(UnverifiedBridgeRefusal refusal) {
+    if (!ref.mounted ||
+        !_acceptLegacyConsentForCurrentTap ||
+        _legacyConsentCapturedForTap) {
+      return;
+    }
+    _legacyConsentCapturedForTap = true;
+    _update(
+      pendingLegacyConsent: LegacyBridgeConsentRequest(
+        host: refusal.host,
+        port: refusal.port,
+        bridgeId: refusal.bridgeId,
+        path: _currentTapPath,
+        name: _currentTapName,
+      ),
+    );
+  }
+
+  /// Clears the pending legacy-bridge consent request after the Connect screen
+  /// has shown the dialog.
+  void clearPendingLegacyConsent() {
+    if (!ref.mounted || state.pendingLegacyConsent == null) return;
+    _update(clearPendingLegacyConsent: true);
   }
 
   List<String> _devicesForBridgeId(String bridgeId) {
@@ -1497,6 +1567,8 @@ class RealDeviceController extends Notifier<RealDeviceState> {
     String? lanError,
     bool clearLanError = false,
     BridgeUpgradeState? bridgeUpgrade,
+    LegacyBridgeConsentRequest? pendingLegacyConsent,
+    bool clearPendingLegacyConsent = false,
   }) {
     final activeStatus =
         status ??
@@ -1562,6 +1634,9 @@ class RealDeviceController extends Notifier<RealDeviceState> {
       bridgeUpgradePreReleaseCapable: _upgradePreReleaseCapableFor(
         nextTransport,
       ),
+      pendingLegacyConsent: clearPendingLegacyConsent
+          ? null
+          : (pendingLegacyConsent ?? state.pendingLegacyConsent),
     );
   }
 
@@ -1789,6 +1864,26 @@ class RealDeviceController extends Notifier<RealDeviceState> {
   /// stayed "connecting" with no failure status, so an automatic re-dial was
   /// never scheduled and the retry campaign stalled silently.
   void _reportConnectFailure(String deviceId, Object error) {
+    if (state.activeTransport == BridgeTransportKind.wifi &&
+        error is WmrWsAuthException &&
+        error.failure == WmrWsAuthFailure.unverifiedBridge &&
+        _acceptLegacyConsentForCurrentTap &&
+        !_legacyConsentCapturedForTap) {
+      final endpoint = _wsTransport?.endpointFor(deviceId);
+      final host = error.host ?? endpoint?.host;
+      if (host != null && host.isNotEmpty) {
+        final rawBridgeId = error.bridgeId ?? endpoint?.bridgeId;
+        reportUnverifiedBridge(
+          UnverifiedBridgeRefusal(
+            host: host,
+            port: error.port ?? endpoint?.port ?? wmrWsDefaultPort,
+            bridgeId: rawBridgeId != null && rawBridgeId.isNotEmpty
+                ? rawBridgeId
+                : null,
+          ),
+        );
+      }
+    }
     _handleLinkStatus(
       BleLinkStatus(
         BleLinkPhase.connectFailed,
@@ -2228,7 +2323,7 @@ class RealDeviceController extends Notifier<RealDeviceState> {
       await _disposeWifiTransport();
     }
     _lastStatus = const BleLinkStatus(BleLinkPhase.idle);
-    _update(activeTransport: kind);
+    _update(activeTransport: kind, clearPendingLegacyConsent: true);
   }
 
   /// Runs one user-requested LAN discovery pass and publishes the results.
@@ -2643,13 +2738,19 @@ class RealDeviceController extends Notifier<RealDeviceState> {
   /// Pass [rememberToken] to save a hand-typed token for next time; it is
   /// written only after the connect succeeds, so a mistyped token is not kept.
   ///
-  /// [bridgeId] and [name] come from LAN discovery and let the transport
-  /// verify the WebSocket `hello` before sending a token. [candidateHosts]
+  /// [bridgeId] and [name] come from LAN discovery and bind the challenge
+  /// transcript to the expected bridge identity. [candidateHosts]
   /// carries the other interface addresses discovery reported for the same
   /// bridge, so the transport can fall back when [host] is unreachable.
   /// [bleFallback] defaults to the TCP-first [CompositeBleTransport] instead
   /// of a plain WebSocket, so the same session can stay up over BLE and the
   /// FF16 endpoint document can complete the upgrade.
+  ///
+  /// Pass [userInitiated] only from an explicit Connect button tap so an
+  /// unverified bridge populates [RealDeviceState.pendingLegacyConsent];
+  /// automatic paths leave it false and never prompt or consent. Pass
+  /// [allowLegacyTokenOnce] only after explicit user confirmation to redial
+  /// that single [host]:[port] once with legacy token fallback.
   Future<void> connectWifi({
     required String host,
     required int port,
@@ -2661,6 +2762,8 @@ class RealDeviceController extends Notifier<RealDeviceState> {
     Iterable<String> candidateHosts = const <String>[],
     bool bleFallback = true,
     bool rememberToken = false,
+    bool userInitiated = false,
+    bool allowLegacyTokenOnce = false,
   }) async {
     final trimmedToken = token?.trim();
     final tokenStore = ref.read(bridgeTokenStoreProvider);
@@ -2672,7 +2775,7 @@ class RealDeviceController extends Notifier<RealDeviceState> {
         : savedToken;
     final endpoint = WmrWsEndpoint(
       host: host.trim(),
-      candidateHosts: candidateHosts,
+      candidateHosts: allowLegacyTokenOnce ? const <String>[] : candidateHosts,
       port: port,
       path: path ?? wmrWsDefaultPath,
       secure: secure,
@@ -2722,9 +2825,25 @@ class RealDeviceController extends Notifier<RealDeviceState> {
     _update(
       activeTransport: BridgeTransportKind.wifi,
       wifiFallback: bleFallback,
+      clearPendingLegacyConsent: true,
     );
     if (bleFallback) _startFallbackScan(transport);
-    await connect(id);
+    final ws = _wsTransport;
+    if (allowLegacyTokenOnce && ws != null) {
+      ws.allowLegacyTokenOnce(endpoint.host, endpoint.port);
+    }
+    _acceptLegacyConsentForCurrentTap = userInitiated && !allowLegacyTokenOnce;
+    _legacyConsentCapturedForTap = false;
+    _currentTapPath = path;
+    _currentTapName = name;
+    try {
+      await connect(id);
+    } finally {
+      ws?.clearLegacyTokenConsent();
+      _acceptLegacyConsentForCurrentTap = false;
+      _currentTapPath = null;
+      _currentTapName = null;
+    }
     if (state.connectedDeviceIds.contains(id)) {
       final learnedBridgeId = _wsTransport?.helloFor(id)?.bridgeId;
       final effectiveBridgeId = (bridgeId != null && bridgeId.isNotEmpty)
@@ -2918,7 +3037,7 @@ class RealDeviceController extends Notifier<RealDeviceState> {
         }
         await _forgetBridge();
       }
-      _update();
+      _update(clearPendingLegacyConsent: true);
     } finally {
       _intentionalDisconnect = false;
     }
