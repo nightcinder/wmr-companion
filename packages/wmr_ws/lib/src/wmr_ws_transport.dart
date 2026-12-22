@@ -249,6 +249,7 @@ class WmrWsTransport implements BleTransport {
               candidate,
               allowLegacyToken: allowLegacyToken,
               clientNonceGenerator: _clientNonceGenerator,
+              onFailedAfterReady: _fail,
             )
             // A failed attempt is not a disconnect while another host is waiting;
             // only the exhausted loop, or a failure after connect, reports one.
@@ -841,12 +842,19 @@ class _WmrWsSession {
     this.endpoint, {
     required this.allowLegacyToken,
     required this._clientNonceGenerator,
+    required this._onFailedAfterReady,
   }) : ready = Completer<void>();
 
   final String deviceId;
   final WmrWsEndpoint endpoint;
   final bool allowLegacyToken;
   final String Function() _clientNonceGenerator;
+
+  /// Ends the session through the transport. Before [ready] completes, a bare
+  /// [fail] is enough because `connect()` awaits [ready] and reports the error.
+  /// Afterwards nobody does, so only the transport can drop the session and
+  /// report `disconnected`.
+  final void Function(_WmrWsSession, WmrWsException) _onFailedAfterReady;
 
   final Completer<void> ready;
   WebSocket? socket;
@@ -1084,7 +1092,11 @@ class _WmrWsSession {
         try {
           _onHello(decoded);
         } on WmrWsException catch (error) {
-          fail(error);
+          if (ready.isCompleted) {
+            unexpectedMessages++;
+          } else {
+            fail(error);
+          }
         }
       case 'auth_ok':
         _onAuthOk(decoded);
@@ -1108,17 +1120,24 @@ class _WmrWsSession {
   void _onHello(Map<String, Object?> json) {
     if (isClosed) return;
     final parsed = WmrWsHello.fromJson(json);
-    final expectedBridgeId = endpoint.bridgeId;
+    // A ready session belongs to the bridge its first hello named, even when
+    // the endpoint was configured without an identity.
+    final expectedBridgeId = ready.isCompleted
+        ? effectiveBridgeId
+        : endpoint.bridgeId;
     if (expectedBridgeId != null &&
         expectedBridgeId.isNotEmpty &&
         parsed.bridgeId != expectedBridgeId) {
-      fail(
-        WmrWsHandshakeException(
-          'bridge id mismatch: ${endpoint.uri} was discovered as '
-          '"$expectedBridgeId" but its hello reports '
-          '"${parsed.bridgeId}"',
-        ),
+      final error = WmrWsHandshakeException(
+        'bridge id mismatch: ${endpoint.uri} was discovered as '
+        '"$expectedBridgeId" but its hello reports '
+        '"${parsed.bridgeId}"',
       );
+      if (ready.isCompleted) {
+        _onFailedAfterReady(this, error);
+      } else {
+        fail(error);
+      }
       return;
     }
     hello = parsed;
@@ -1288,6 +1307,13 @@ class _WmrWsSession {
         ? json['message']! as String
         : 'the daemon reported $code';
     if (code == 'auth_failed') {
+      if (ready.isCompleted) {
+        // `auth` is only sent during the handshake, so this answers no pending
+        // request. The daemon closes the socket itself if it means to end the
+        // session.
+        controlErrors++;
+        return;
+      }
       fail(
         WmrWsAuthException(
           WmrWsAuthFailure.rejected,

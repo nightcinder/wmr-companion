@@ -310,8 +310,8 @@ class WmrWsStats {
   /// Notifications discarded because the consumer was not keeping up.
   final int droppedByQueue;
 
-  /// Binary messages with no stream to deliver them to, malformed JSON, or an
-  /// unknown `type`.
+  /// Binary messages with no stream to deliver them to, malformed JSON, a
+  /// malformed `hello` after the handshake, or an unknown `type`.
   final int unexpectedMessages;
 
   /// `{"type":"error"}` messages that matched no pending request.

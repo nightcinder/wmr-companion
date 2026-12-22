@@ -766,6 +766,104 @@ void main() {
     );
   });
 
+  group('unexpected handshake messages after ready', () {
+    late FakePiServer server;
+    late WmrWsTransport transport;
+    late String id;
+
+    /// Connects with challenge auth; [bridgeId] is the discovered identity.
+    Future<void> connectReady({String? bridgeId = vectorBridgeId}) async {
+      server = await FakePiServer.start(
+        const FakePiOptions(
+          authRequired: true,
+          authMode: FakeAuthMode.challenge,
+          expectedToken: vectorToken,
+          bridgeId: vectorBridgeId,
+        ),
+      );
+      addTearDown(server.stop);
+      final endpoint = WmrWsEndpoint(
+        host: '192.0.2.10',
+        port: server.port,
+        token: vectorToken,
+        bridgeId: bridgeId,
+      );
+      id = endpoint.resolvedDeviceId;
+      transport = WmrWsTransport(
+        endpoints: [endpoint],
+        connector: connectTo(server),
+      );
+      addTearDown(transport.dispose);
+      await transport.connect(id);
+    }
+
+    /// The daemon handles messages in order, so a `status` reply proves that
+    /// the message sent before it was handled and the session still works.
+    Future<void> expectStillWorking() async {
+      final status = await transport.status(id);
+      expect(status.batches, 42);
+      expect(server.clients.single.readyState, WebSocket.open);
+      expect(
+        await transport.connectionState(id).first,
+        BleConnectionState.connected,
+      );
+    }
+
+    /// Sends a `hello` from another bridge and expects one `disconnected`.
+    Future<void> expectOtherBridgeEndsSession() async {
+      final states = <BleConnectionState>[];
+      final disconnected = Completer<void>();
+      final sub = transport.connectionState(id).listen((state) {
+        states.add(state);
+        if (state == BleConnectionState.disconnected &&
+            !disconnected.isCompleted) {
+          disconnected.complete();
+        }
+      });
+      addTearDown(sub.cancel);
+      await Future<void>.delayed(Duration.zero);
+
+      server.sendText(
+        const FakePiOptions(bridgeId: 'wmr-pi-other').helloJson(),
+      );
+      await disconnected.future.timeout(const Duration(seconds: 2));
+      // Leave time for the socket close to report a second time.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(states, [
+        BleConnectionState.connected,
+        BleConnectionState.disconnected,
+      ]);
+      expect(transport.helloFor(id), isNull);
+      expect(server.clients, isEmpty);
+    }
+
+    test('an auth_failed error is counted and the session goes on', () async {
+      await connectReady();
+      server.sendText({'type': 'error', 'code': 'auth_failed'});
+      await expectStillWorking();
+      expect(transport.statsFor(id).controlErrors, 1);
+    });
+
+    test('a malformed hello is counted and the session goes on', () async {
+      await connectReady();
+      server.sendText({'type': 'hello', 'protocol': 'not a number'});
+      await expectStillWorking();
+      expect(transport.statsFor(id).unexpectedMessages, 1);
+      expect(transport.helloFor(id)?.bridgeId, vectorBridgeId);
+    });
+
+    test('a hello from another bridge reports disconnected once', () async {
+      await connectReady();
+      await expectOtherBridgeEndsSession();
+    });
+
+    test('a changed bridge_id ends a session dialled without one', () async {
+      await connectReady(bridgeId: null);
+      await expectOtherBridgeEndsSession();
+    });
+  });
+
   test('jsonEncode of challenge auth never contains the raw token', () {
     final msg = {
       'type': 'auth',
