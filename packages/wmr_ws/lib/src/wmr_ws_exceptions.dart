@@ -40,18 +40,78 @@ enum WmrWsAuthFailure {
   /// No answer arrived before the auth timeout. The daemon also closes with
   /// 4401 after five seconds; this is the local deadline.
   timeout,
+
+  /// The bridge did not offer challenge-response authentication over a
+  /// non-loopback plaintext link without explicit one-shot consent, so the
+  /// client refused to send the token.
+  unverifiedBridge,
+
+  /// The bridge answered `auth_ok` during a challenge exchange without
+  /// `version: 2` or without the valid HMAC-SHA256 server proof.
+  serverProofInvalid,
 }
 
 /// Authentication failed; `connect()` throws this instead of returning a
 /// half-open session.
 class WmrWsAuthException extends WmrWsException {
-  const WmrWsAuthException(this.failure, String message, {super.cause})
-    : super(message);
+  const WmrWsAuthException(
+    this.failure,
+    String message, {
+    this.usedChallenge = false,
+    this.host,
+    this.port,
+    this.bridgeId,
+    super.cause,
+  }) : super(message);
 
   final WmrWsAuthFailure failure;
 
+  /// Whether the failed authentication exchange used v2 challenge-response
+  /// rather than the legacy plaintext bearer-token message.
+  final bool usedChallenge;
+
+  /// Host of the endpoint that failed authentication, when known.
+  final String? host;
+
+  /// Port of the endpoint that failed authentication, when known.
+  final int? port;
+
+  /// Bridge id reported in `hello` or configured on the endpoint, when known.
+  final String? bridgeId;
+
+  /// Whether this failure means the bridge could not prove its identity
+  /// (no challenge offered, or invalid/missing server proof).
+  bool get isIdentityFailure =>
+      failure == WmrWsAuthFailure.unverifiedBridge ||
+      failure == WmrWsAuthFailure.serverProofInvalid;
+
   @override
   String toString() => 'WmrWsAuthException(${failure.name}): $message';
+}
+
+int _connectErrorPriority(Object error) {
+  if (error is WmrWsAuthException) {
+    if (error.isIdentityFailure) return 3;
+    if (error.failure != WmrWsAuthFailure.timeout) return 2;
+    return 0;
+  }
+  if (error is WmrWsHandshakeException) return 1;
+  return 0;
+}
+
+/// Whether [next] should replace [current] as the error reported after dialing
+/// several hosts or candidates.
+///
+/// Identity failures outrank other authentication refusals, which outrank
+/// handshake errors, which outrank timeouts and connection errors. On a tie
+/// the first error is kept, except in the lowest group, where the latest wins.
+bool shouldReplaceWmrWsConnectError(Object? current, Object next) {
+  if (current == null) return true;
+  final currentPriority = _connectErrorPriority(current);
+  final nextPriority = _connectErrorPriority(next);
+  if (nextPriority > currentPriority) return true;
+  if (nextPriority < currentPriority) return false;
+  return currentPriority == 0;
 }
 
 /// A control message was refused with `{"type":"error","code":...}`.

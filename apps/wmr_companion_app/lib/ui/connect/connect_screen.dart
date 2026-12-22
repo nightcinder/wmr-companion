@@ -166,6 +166,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<LegacyBridgeConsentRequest?>(
+      realDeviceProvider.select((s) => s.pendingLegacyConsent),
+      (_, request) {
+        if (request == null) return;
+        _controller.clearPendingLegacyConsent();
+        unawaited(_showLegacyConsentDialog(request));
+      },
+    );
     // No head tracking here: the Bench and Debug screens start a source when
     // they open, and the Connect screen only needs the stereo layout.
     return StereoSbsWrapper(
@@ -223,6 +231,55 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _showLegacyConsentDialog(
+    LegacyBridgeConsentRequest request,
+  ) async {
+    final target = '${request.host}:${request.port}';
+    final bridgeLabel = request.bridgeId != null && request.bridgeId!.isNotEmpty
+        ? ' (${request.bridgeId})'
+        : '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('legacy-bridge-consent-dialog'),
+        title: const Text('Bridge cannot prove its identity'),
+        content: Text(
+          'The bridge at $target$bridgeLabel runs older software or is not '
+          'your bridge.\n\n'
+          'Continuing sends your token unprotected over the network once for '
+          'this connection. Updating the bridge fixes this.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('legacy-consent-continue'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Continue'),
+          ),
+          FilledButton(
+            key: const Key('legacy-consent-cancel'),
+            autofocus: true,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _controller.connectWifi(
+      host: request.host,
+      port: request.port,
+      path: request.path,
+      bridgeId: request.bridgeId,
+      name: request.name,
+      token: _ui.token.text,
+      secure: false,
+      bleFallback: _ui.bleFallback,
+      rememberToken: _ui.rememberToken,
+      userInitiated: false,
+      allowLegacyTokenOnce: true,
     );
   }
 }
@@ -1020,15 +1077,23 @@ class _WifiConnectPanel extends ConsumerWidget {
       return;
     }
     ui.setWifiError(null);
-    try {
-      await controller.connectWifi(
+    await _reportConnectError(
+      () => controller.connectWifi(
         host: host,
         port: port,
         token: ui.token.text,
         secure: ui.secure,
         bleFallback: ui.bleFallback,
         rememberToken: ui.rememberToken,
-      );
+        userInitiated: true,
+      ),
+    );
+  }
+
+  /// Runs [connect] and shows its error, if any, in the panel.
+  Future<void> _reportConnectError(Future<void> Function() connect) async {
+    try {
+      await connect();
       // connectWifi validates host/port/token with ArgumentError.
       // ignore: avoid_catching_errors
     } on ArgumentError catch (error) {
@@ -1042,8 +1107,8 @@ class _WifiConnectPanel extends ConsumerWidget {
     ui.setWifiError(null);
     ui.host.text = endpoint.host;
     ui.port.text = '${endpoint.port}';
-    try {
-      await controller.connectWifi(
+    await _reportConnectError(
+      () => controller.connectWifi(
         host: endpoint.host,
         port: endpoint.port,
         path: endpoint.path,
@@ -1054,14 +1119,9 @@ class _WifiConnectPanel extends ConsumerWidget {
         secure: ui.secure,
         bleFallback: ui.bleFallback,
         rememberToken: ui.rememberToken,
-      );
-      // connectWifi validates host/port/token with ArgumentError.
-      // ignore: avoid_catching_errors
-    } on ArgumentError catch (error) {
-      ui.setWifiError('${error.message}');
-    } catch (error) {
-      ui.setWifiError('$error');
-    }
+        userInitiated: true,
+      ),
+    );
   }
 
   @override
@@ -1183,8 +1243,10 @@ class _WifiConnectPanel extends ConsumerWidget {
           ),
           if (!ui.secure)
             Text(
-              'The token and the stream cross the network in cleartext over '
-              'ws://. Use a trusted LAN, or a TLS proxy with TLS on.',
+              'The stream crosses the network in cleartext over ws:// '
+              '(updated bridges keep the token off the wire with '
+              'challenge-response). Use a trusted LAN, or a TLS proxy with '
+              'TLS on.',
               style: theme.textTheme.bodySmall,
             ),
           CheckboxListTile(

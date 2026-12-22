@@ -13,6 +13,15 @@ const String wmrWsSubprotocol = 'wmr-wifi-v1';
 /// Numeric protocol version carried in `hello.protocol`.
 const int wmrWsProtocolVersion = 1;
 
+/// Challenge-response authentication message version (`auth` and `auth_ok`).
+const int wmrWsAuthProtocolVersion = 2;
+
+/// `hello.authMode` value announcing HMAC-SHA256 challenge-response auth.
+const String wmrWsAuthModeChallenge = 'challenge';
+
+/// `hello.authMode` value announcing legacy plaintext bearer-token auth.
+const String wmrWsAuthModeToken = 'token';
+
 /// Default control port of the daemon (`--port`).
 const int wmrWsDefaultPort = 8765;
 

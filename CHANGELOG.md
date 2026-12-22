@@ -5,6 +5,18 @@ keeps its own changelog. This file records the release as a whole.
 
 ## Unreleased
 
+- Wi-Fi bridge authentication (`wmr_ws`, `wmr_companion`, companion app):
+  implement mutual HMAC-SHA256 challenge-response (`version: 2`, WMR_Bridge
+  `docs/PROTOCOL.md` P6) so the saved token never crosses the wire when the
+  bridge offers `authMode: "challenge"`, and verify the server proof before
+  marking a session ready or passing stream data on. Refuse silent downgrade to
+  the legacy plaintext bearer-token message over non-loopback `ws://` unless
+  the user explicitly consents for one dial of that single `host:port`
+  (never persisted, never inherited by reconnects, failovers, upgrade probes,
+  or other hosts). Identity failures and challenge `auth_failed` / close 4401
+  never invalidate the saved token; identity failures use their own backoff
+  counter and never trigger token-mismatch notices. Host-tested only; no
+  hardware claim.
 - Connect screen: while a Wi-Fi bridge is connected, the LAN scan and host/port/token entry collapse into a one-line summary with a "Connection options" button, so "Run guided bench" sits near the top (ONY-1885). UI visibility only; discovery and transport logic unchanged.
 - Wired the `wmr_core` raw IMU recorder (`ImuLogRecorder`, `ImuLogFileSink`,
   and `ImuLogStore`) into the companion app's Connect screen so testers can

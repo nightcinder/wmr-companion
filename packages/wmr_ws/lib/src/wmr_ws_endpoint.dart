@@ -57,8 +57,10 @@ class WmrWsEndpoint {
   /// Display name reported by `scan()`. Defaults to `WMR Bridge (<host>)`.
   final String? name;
 
-  /// Shared token for `{"type":"auth"}`. Null when the daemon runs without
-  /// one. Never logged.
+  /// Shared secret used to authenticate with the daemon (as the HMAC-SHA256
+  /// key for v2 challenge-response, or as a legacy bearer token only on
+  /// loopback, `wss`, or explicit one-shot user consent). Null when the daemon
+  /// runs without authentication. Never logged.
   final String? token;
 
   /// Use `wss` (TLS) instead of `ws`. The daemon itself serves plaintext; this
@@ -70,8 +72,10 @@ class WmrWsEndpoint {
   ///
   /// Null for an endpoint the caller configured by hand. A discovered endpoint
   /// carries the `bridge_id` from its UDP or mDNS reply; [WmrWsTransport]
-  /// refuses to authenticate unless `hello.bridge_id` matches, so a stale or
-  /// wrong-host reply is not sent the token.
+  /// checks that `hello.bridge_id` matches so a stale or wrong-host reply is
+  /// rejected and the challenge transcript is bound to the intended device.
+  /// Because `bridge_id` is public, matching it alone does not prove the host
+  /// holds the token; mutual challenge-response authentication does.
   final String? bridgeId;
 
   /// `ws://host:port/path` or `wss://host:port/path`.
