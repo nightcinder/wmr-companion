@@ -999,7 +999,7 @@ class CompositeBleTransport implements BleTransport {
           'TCP connect to $id took longer than ${slice.inMilliseconds} ms',
           slice,
         );
-        if (_shouldReplaceTcpError(lastError, timeoutError)) {
+        if (shouldReplaceWmrWsConnectError(lastError, timeoutError)) {
           lastError = timeoutError;
           lastStack = StackTrace.current;
         }
@@ -1027,7 +1027,8 @@ class CompositeBleTransport implements BleTransport {
         // identity or auth refusal before a later host timed out, surface that
         // refusal instead of letting the timeout hide it.
         final priorAuth = tcp.lastAuthFailureFor(id);
-        if (priorAuth != null && _shouldReplaceTcpError(lastError, priorAuth)) {
+        if (priorAuth != null &&
+            shouldReplaceWmrWsConnectError(lastError, priorAuth)) {
           lastError = priorAuth;
           lastStack = StackTrace.current;
         }
@@ -1035,7 +1036,7 @@ class CompositeBleTransport implements BleTransport {
         if (route.tcpDials[id] == dial) route.tcpDials.remove(id);
         // An identity or auth refusal outranks a later candidate's timeout or
         // connection error so an unreachable last host cannot hide it.
-        if (_shouldReplaceTcpError(lastError, error)) {
+        if (shouldReplaceWmrWsConnectError(lastError, error)) {
           lastError = error;
           lastStack = stackTrace;
         }
@@ -2089,25 +2090,6 @@ class CompositeBleTransport implements BleTransport {
         UnverifiedBridgeRefusal(host: host, port: port, bridgeId: bridgeId),
       );
     } catch (_) {}
-  }
-
-  static int _tcpErrorPriority(Object error) {
-    if (error is WmrWsAuthException) {
-      if (error.isIdentityFailure) return 3;
-      if (error.failure != WmrWsAuthFailure.timeout) return 2;
-      return 0;
-    }
-    if (error is WmrWsHandshakeException) return 1;
-    return 0;
-  }
-
-  static bool _shouldReplaceTcpError(Object? current, Object next) {
-    if (current == null) return true;
-    final currentPriority = _tcpErrorPriority(current);
-    final nextPriority = _tcpErrorPriority(next);
-    if (nextPriority > currentPriority) return true;
-    if (nextPriority < currentPriority) return false;
-    return currentPriority == 0;
   }
 
   Future<String?> _readBleToken(String bleId) async {

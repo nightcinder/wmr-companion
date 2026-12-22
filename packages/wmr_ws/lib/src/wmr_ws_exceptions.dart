@@ -89,6 +89,31 @@ class WmrWsAuthException extends WmrWsException {
   String toString() => 'WmrWsAuthException(${failure.name}): $message';
 }
 
+int _connectErrorPriority(Object error) {
+  if (error is WmrWsAuthException) {
+    if (error.isIdentityFailure) return 3;
+    if (error.failure != WmrWsAuthFailure.timeout) return 2;
+    return 0;
+  }
+  if (error is WmrWsHandshakeException) return 1;
+  return 0;
+}
+
+/// Whether [next] should replace [current] as the error reported after dialing
+/// several hosts or candidates.
+///
+/// Identity failures outrank other authentication refusals, which outrank
+/// handshake errors, which outrank timeouts and connection errors. On a tie
+/// the first error is kept, except in the lowest group, where the latest wins.
+bool shouldReplaceWmrWsConnectError(Object? current, Object next) {
+  if (current == null) return true;
+  final currentPriority = _connectErrorPriority(current);
+  final nextPriority = _connectErrorPriority(next);
+  if (nextPriority > currentPriority) return true;
+  if (nextPriority < currentPriority) return false;
+  return currentPriority == 0;
+}
+
 /// A control message was refused with `{"type":"error","code":...}`.
 class WmrWsControlException extends WmrWsException {
   const WmrWsControlException(this.code, String message, {super.cause})

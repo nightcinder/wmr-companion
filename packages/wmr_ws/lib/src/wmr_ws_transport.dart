@@ -311,13 +311,13 @@ class WmrWsTransport implements BleTransport {
         if (session.cancelledByDisconnect || _disposed) {
           cancelledByCaller = true;
         }
-        if (_shouldReplaceConnectError(lastError, error)) {
+        if (shouldReplaceWmrWsConnectError(lastError, error)) {
           lastError = error;
           lastStackTrace = stackTrace;
         }
         if (error is WmrWsAuthException) {
           final existingFailure = _lastAuthFailure[deviceId];
-          if (_shouldReplaceConnectError(existingFailure, error)) {
+          if (shouldReplaceWmrWsConnectError(existingFailure, error)) {
             _lastAuthFailure[deviceId] = error;
           }
         }
@@ -593,25 +593,6 @@ class WmrWsTransport implements BleTransport {
 
   static String _legacyConsentKey(String host, int port) =>
       '${normalizeWmrWsHost(host)}:$port';
-
-  static int _connectErrorPriority(Object error) {
-    if (error is WmrWsAuthException) {
-      if (error.isIdentityFailure) return 3;
-      if (error.failure != WmrWsAuthFailure.timeout) return 2;
-      return 0;
-    }
-    if (error is WmrWsHandshakeException) return 1;
-    return 0;
-  }
-
-  static bool _shouldReplaceConnectError(Object? current, Object next) {
-    if (current == null) return true;
-    final currentPriority = _connectErrorPriority(current);
-    final nextPriority = _connectErrorPriority(next);
-    if (nextPriority > currentPriority) return true;
-    if (nextPriority < currentPriority) return false;
-    return currentPriority == 0;
-  }
 
   @override
   Future<void> dispose() async {

@@ -1077,8 +1077,8 @@ class _WifiConnectPanel extends ConsumerWidget {
       return;
     }
     ui.setWifiError(null);
-    try {
-      await controller.connectWifi(
+    await _reportConnectError(
+      () => controller.connectWifi(
         host: host,
         port: port,
         token: ui.token.text,
@@ -1086,7 +1086,14 @@ class _WifiConnectPanel extends ConsumerWidget {
         bleFallback: ui.bleFallback,
         rememberToken: ui.rememberToken,
         userInitiated: true,
-      );
+      ),
+    );
+  }
+
+  /// Runs [connect] and shows its error, if any, in the panel.
+  Future<void> _reportConnectError(Future<void> Function() connect) async {
+    try {
+      await connect();
       // connectWifi validates host/port/token with ArgumentError.
       // ignore: avoid_catching_errors
     } on ArgumentError catch (error) {
@@ -1100,8 +1107,8 @@ class _WifiConnectPanel extends ConsumerWidget {
     ui.setWifiError(null);
     ui.host.text = endpoint.host;
     ui.port.text = '${endpoint.port}';
-    try {
-      await controller.connectWifi(
+    await _reportConnectError(
+      () => controller.connectWifi(
         host: endpoint.host,
         port: endpoint.port,
         path: endpoint.path,
@@ -1113,14 +1120,8 @@ class _WifiConnectPanel extends ConsumerWidget {
         bleFallback: ui.bleFallback,
         rememberToken: ui.rememberToken,
         userInitiated: true,
-      );
-      // connectWifi validates host/port/token with ArgumentError.
-      // ignore: avoid_catching_errors
-    } on ArgumentError catch (error) {
-      ui.setWifiError('${error.message}');
-    } catch (error) {
-      ui.setWifiError('$error');
-    }
+      ),
+    );
   }
 
   @override
