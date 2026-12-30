@@ -6,13 +6,17 @@ keeps its own changelog. This file records the release as a whole.
 ## Unreleased
 
 - `wmr_core`: add a standalone pure-Dart PSVR2 protocol parser
-  (`packages/wmr_core/lib/protocol/psvr2.dart`) for bridge-captured 79-byte
-  `0x31` frames and Feature `0x05` calibration: CRC-32 checks, two-part
-  calibration assembly in either order, Monado calibration math with the
-  zero-span guard, calibrated/default decode and `CALIBRATED` flag. Raise
-  `wmrMaxFrame` from 64 to the spec value 80 so 79-byte PSVR2 frames
-  reassemble. Host-tested only; never run on PSVR2 controllers, and the app
-  does not call the parser yet.
+  (`packages/wmr_core/lib/protocol/psvr2.dart`) for 79-byte `0x31` frames and
+  Feature `0x05` calibration: CRC-32 checks, two-part calibration assembly in
+  either order, Monado calibration math with the zero-span guard,
+  calibrated/default decode (firmware fallback scales) and the `CALIBRATED`
+  flag. `Psvr2TickTracker` unwraps the raw 32-bit IMU tick counter per
+  controller and converts at exact 10/3 `device_ticks` per IMU tick (Monado
+  `IMU_TICKS_TO_NS`), with a reset for reconnect. Raise `wmrMaxFrame` from 64
+  to the spec value 80 and Swift `WMRCompanionKit`'s `maxFrameSize` from 64 to
+  80 so 79-byte PSVR2 frames reassemble on Android, iOS and visionOS.
+  Host-tested Dart only (Swift tests not run here); never run on PSVR2
+  controllers, and the app does not call the parser yet.
 - Wi-Fi bridge authentication (`wmr_ws`, `wmr_companion`, companion app):
   implement mutual HMAC-SHA256 challenge-response (`version: 2`, WMR_Bridge
   `docs/PROTOCOL.md` P6) so the saved token never crosses the wire when the

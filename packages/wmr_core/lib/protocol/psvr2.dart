@@ -13,10 +13,14 @@
 ///   `CALIBRATION_DATA_LENGTH 116`, `struct pssense_bluetooth_input_report`,
 ///   `struct pssense_feature_report`, `struct pssense_calibration_data`.
 /// - `src/xrt/drivers/pssense/pssense_driver.c`:
-///   `pssense_handle_read` (input CRC), `pssense_get_calibration_data`
-///   (feature CRC and two-part read), `parse_pssense_calibration`
-///   (gyro/accel bias and scale), `PSSENSE_GYRO_SCALE_DEG` and
-///   `PSSENSE_ACCEL_SCALE` (default scales).
+///   `pssense_handle_read` (input CRC and per-device IMU tick accumulation),
+///   `pssense_get_calibration_data` (feature CRC and two-part read),
+///   `parse_pssense_calibration` (gyro/accel bias and scale), and
+///   `IMU_TICKS_TO_NS` (`ticks * 1000 / 3` ns).
+///
+/// The fallback gyro/accel scales below are firmware constants matching
+/// WMR_Bridge's decoder fallback; the linked Monado files do not define
+/// `PSSENSE_GYRO_SCALE_DEG` or `PSSENSE_ACCEL_SCALE`.
 ///
 /// The bridge captures a PSVR2 frame with the HID handshake byte in front:
 /// `frame[0] = 0xa1`, `frame[1] = 0x31`, 77 payload bytes (79 total). Monado's
@@ -95,16 +99,19 @@ const int psvr2OffsetImuTicks = 30;
 const int psvr2OffsetTemperature = 34;
 const int psvr2OffsetBattery = 44;
 
-/// Default gyro scale: 180/1024 degrees per count as rad/s (Monado
-/// `PSSENSE_GYRO_SCALE_DEG`, converted to rad/s).
+/// Firmware fallback gyro scale: 180/1024 degrees per count as rad/s.
 const double psvr2DefaultGyroScale = math.pi / 1024.0;
 
-/// Default accel scale: +-32768 counts covers +-8 g (Monado
-/// `PSSENSE_ACCEL_SCALE`).
+/// Firmware fallback accel scale: +-32768 counts covers +-8 g.
 const double psvr2DefaultAccelScale = 9.80665 / 4096.0;
 
-/// One IMU tick is 333 ns in Monado; `device_ticks` uses 100 ns ticks.
-const int psvr2ImuTickNanoseconds = 333;
+/// Monado `IMU_TICKS_TO_NS(ticks) = ticks * 1000 / 3` nanoseconds.
+const int psvr2ImuTickToNanosecondsNumerator = 1000;
+const int psvr2ImuTickToNanosecondsDenominator = 3;
+
+/// `device_ticks` are 100 ns, so one IMU tick is 10/3 device ticks.
+const int psvr2DeviceTicksPerImuTickNumerator = 10;
+const int psvr2DeviceTicksPerImuTickDenominator = 3;
 
 final Uint8List _inputSeedByte = Uint8List.fromList([psvr2InputCrcSeed]);
 final Uint8List _featureSeedByte = Uint8List.fromList([psvr2FeatureCrcSeed]);
@@ -350,6 +357,37 @@ class Psvr2CalibrationAssembler {
   }
 }
 
+/// Per-controller unwrapping of the 32-bit PSVR2 IMU tick counter.
+///
+/// Monado converts ticks with `IMU_TICKS_TO_NS(ticks) = ticks * 1000 / 3` ns
+/// and accumulates the unsigned 32-bit delta per device. `device_ticks` use
+/// 100 ns units, so the conversion is exactly 10/3 device ticks per IMU tick.
+/// Keep one tracker per controller and call [reset] when that controller
+/// connects or reconnects; sharing one across hands, or converting a single
+/// wrapped sample statelessly, jumps across the 2^32 wrap.
+class Psvr2TickTracker {
+  int _lastImuTicks = 0;
+  int _totalImuTicks = 0;
+
+  /// Feeds one raw 32-bit [imuTicks] reading and returns the controller's
+  /// accumulated `device_ticks`, truncated to 32 bits like FF12.
+  int deviceTicksFor(int imuTicks) {
+    final raw = imuTicks & 0xffffffff;
+    final delta = (raw - _lastImuTicks) & 0xffffffff;
+    _lastImuTicks = raw;
+    _totalImuTicks += delta;
+    return ((_totalImuTicks * psvr2DeviceTicksPerImuTickNumerator) ~/
+            psvr2DeviceTicksPerImuTickDenominator) &
+        0xffffffff;
+  }
+
+  /// Clears the accumulator for a new connection.
+  void reset() {
+    _lastImuTicks = 0;
+    _totalImuTicks = 0;
+  }
+}
+
 /// Parsed raw fields of one PSVR2 `0x31` input frame.
 class Psvr2InputReport {
   const Psvr2InputReport({
@@ -406,14 +444,17 @@ class Psvr2InputReport {
   ///
   /// When [calibration] is supplied and came from a valid Feature `0x05`
   /// block, gyro and accel use `(raw - bias) * scale` and the record's
-  /// `CALIBRATED` flag is set. Otherwise the Monado default scales are used
-  /// and the flag is clear. Only PS, Share/Options, L1/R1 and L3/R3 map to the
-  /// WMR button bits; face buttons and capacitive touches are not represented
-  /// by the FF12 button byte.
+  /// `CALIBRATED` flag is set. Otherwise the firmware default scales are used
+  /// and the flag is clear. [tickTracker] must be the per-controller tracker:
+  /// it unwraps [imuTicks] and converts at 10/3 `device_ticks` per IMU tick.
+  /// Only PS, Share/Options, L1/R1 and L3/R3 map to the WMR button bits; face
+  /// buttons and capacitive touches are not represented by the FF12 button
+  /// byte.
   DecodedRecord toDecodedRecord({
     required int hand,
     required int sequence,
     required int rxTimeUs,
+    required Psvr2TickTracker tickTracker,
     Psvr2Calibration? calibration,
   }) {
     final calibrated = calibration != null;
@@ -443,8 +484,7 @@ class Psvr2InputReport {
       buttons |= wmrBtnThumbstickClick; // L3/R3
     }
 
-    final deviceTicks =
-        ((imuTicks * psvr2ImuTickNanoseconds) ~/ 100) & 0xffffffff;
+    final deviceTicks = tickTracker.deviceTicksFor(imuTicks);
     return DecodedRecord(
       hand: hand,
       flags: calibrated ? wmrDecodedFlagCalibrated : 0,
@@ -482,12 +522,14 @@ class Psvr2FrameResult {
 
 /// Checks and decodes one bridge-captured PSVR2 `0x31` frame, with optional
 /// Feature `0x05` calibration. Rejects a wrong hand, length, header, report
-/// ID or CRC-32.
+/// ID or CRC-32 before touching [tickTracker]; pass the tracker for that
+/// controller and reset it on reconnect.
 Psvr2FrameResult parsePsvr2Frame(
   Uint8List frame, {
   required int hand,
   required int sequence,
   required int rxTimeUs,
+  required Psvr2TickTracker tickTracker,
   Psvr2Calibration? calibration,
 }) {
   if (hand >= wmrNumControllers || hand < 0) {
@@ -508,6 +550,7 @@ Psvr2FrameResult parsePsvr2Frame(
       hand: hand,
       sequence: sequence,
       rxTimeUs: rxTimeUs,
+      tickTracker: tickTracker,
       calibration: calibration,
     ),
   );

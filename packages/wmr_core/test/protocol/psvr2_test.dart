@@ -6,10 +6,11 @@ import 'package:wmr_core/protocol/decoded_record.dart';
 import 'package:wmr_core/protocol/psvr2.dart';
 import 'package:wmr_core/protocol/wmr_fragment.dart';
 
-/// Bridge-captured 79-byte `0x31` frame from WMR_Bridge `tests/test_psvr2.c`
-/// (`build_input`) with its CRC sealed: stick (+0.5, +0.5), trigger 200,
-/// L1 + PS + Share + L3, gyro 210/480/1030, accel 4196/-4096/2048, 1000 ticks,
-/// temperature 42, battery 0x65. CRC is 0xe4dea53f.
+/// Synthetic 79-byte `0x31` frame generated to match `build_input` in
+/// WMR_Bridge `tests/test_psvr2.c`, with its CRC sealed: stick (+0.5, +0.5),
+/// trigger 200, L1 + PS + Share + L3, gyro 210/480/1030, accel
+/// 4196/-4096/2048, 1000 ticks, temperature 42, battery 0x65. CRC is
+/// 0xe4dea53f. It was built in the test, not captured from a controller.
 final Uint8List goldenFrame = Uint8List.fromList(const [
   0xa1,
   0x31,
@@ -230,6 +231,17 @@ final Uint8List goldenPartHigh = Uint8List.fromList(const [
 
 void putI16(Uint8List data, int offset, int value) =>
     ByteData.sublistView(data).setInt16(offset, value, Endian.little);
+
+void putU32(Uint8List data, int offset, int value) =>
+    ByteData.sublistView(data).setUint32(offset, value, Endian.little);
+
+/// Copy of [goldenFrame] with a different raw IMU tick word and a valid CRC.
+Uint8List frameWithTicks(int ticks) {
+  final frame = Uint8List.fromList(goldenFrame);
+  putU32(frame, psvr2OffsetImuTicks, ticks);
+  psvr2SealInputCrc(frame);
+  return frame;
+}
 
 /// 116-byte calibration block matching `build_calibration_data` in
 /// `tests/test_psvr2.c`: accel spans 4096 counts, gyro bias 10/-20/30, gyro
@@ -471,6 +483,7 @@ void main() {
         hand: wmrHandLeft,
         sequence: 55,
         rxTimeUs: 123456,
+        tickTracker: Psvr2TickTracker(),
       );
       expect(result.error, isNull);
       final r = result.record!;
@@ -491,7 +504,7 @@ void main() {
       expect(r.trigger, 200);
       expect(r.battery, 0x65);
       expect(r.temperatureRaw, 42);
-      expect(r.deviceTicks, 3330);
+      expect(r.deviceTicks, 3333);
       expect(r.sequence, 55);
       expect(r.rxTimeUs, 123456);
       expect(r.hand, wmrHandLeft);
@@ -508,6 +521,7 @@ void main() {
         hand: wmrHandLeft,
         sequence: 1,
         rxTimeUs: 2,
+        tickTracker: Psvr2TickTracker(),
         calibration: cal,
       ).record!;
       expect(r.flags & wmrDecodedFlagCalibrated, isNot(0));
@@ -530,6 +544,7 @@ void main() {
         hand: wmrHandRight,
         sequence: 1,
         rxTimeUs: 2,
+        tickTracker: Psvr2TickTracker(),
       ).record!;
       expect(
         r.buttons,
@@ -539,8 +554,15 @@ void main() {
     });
 
     test('malformed frames and bad CRC are rejected', () {
+      final tracker = Psvr2TickTracker();
       expect(
-        parsePsvr2Frame(goldenFrame, hand: 2, sequence: 0, rxTimeUs: 0).error,
+        parsePsvr2Frame(
+          goldenFrame,
+          hand: 2,
+          sequence: 0,
+          rxTimeUs: 0,
+          tickTracker: tracker,
+        ).error,
         Psvr2FrameError.badHand,
       );
       expect(
@@ -549,6 +571,7 @@ void main() {
           hand: wmrHandLeft,
           sequence: 0,
           rxTimeUs: 0,
+          tickTracker: tracker,
         ).error,
         Psvr2FrameError.wrongLength,
       );
@@ -564,6 +587,7 @@ void main() {
             hand: wmrHandLeft,
             sequence: 0,
             rxTimeUs: 0,
+            tickTracker: tracker,
           ).error,
           Psvr2FrameError.badHeader,
         );
@@ -575,6 +599,7 @@ void main() {
           hand: wmrHandLeft,
           sequence: 0,
           rxTimeUs: 0,
+          tickTracker: tracker,
         ).error,
         Psvr2FrameError.badCrc,
       );
@@ -583,6 +608,51 @@ void main() {
         Psvr2InputReport.parse(Uint8List.sublistView(goldenFrame, 0, 78)),
         isNull,
       );
+      // A rejected frame must not consume or advance the tick tracker.
+      expect(tracker.deviceTicksFor(300), 1000);
+    });
+
+    test('tick conversion uses exact 10/3 device ticks and unwraps', () {
+      final tracker = Psvr2TickTracker();
+      expect(tracker.deviceTicksFor(300), 1000);
+      expect(tracker.deviceTicksFor(1000), 3333);
+      expect(tracker.deviceTicksFor(1300), 4333);
+
+      final wrapped = Psvr2TickTracker();
+      final before = parsePsvr2Frame(
+        frameWithTicks(0xffffff00),
+        hand: wmrHandLeft,
+        sequence: 10,
+        rxTimeUs: 1,
+        tickTracker: wrapped,
+      ).record!;
+      final after = parsePsvr2Frame(
+        frameWithTicks(0x00000100),
+        hand: wmrHandLeft,
+        sequence: 11,
+        rxTimeUs: 2,
+        tickTracker: wrapped,
+      ).record!;
+      // 0xFFFFFF00 -> 0x00000100 is 512 IMU ticks; 512 * 10 / 3 = 1706.
+      expect((after.deviceTicks - before.deviceTicks) & 0xffffffff, 1706);
+
+      // The same raw words in a fresh tracker show what a stateless parser
+      // would do: the second sample jumps back near zero instead of +1706.
+      expect(Psvr2TickTracker().deviceTicksFor(0x100), 853);
+    });
+
+    test('tick trackers are per controller and reset on reconnect', () {
+      final left = Psvr2TickTracker();
+      final right = Psvr2TickTracker();
+      expect(left.deviceTicksFor(300), 1000);
+      expect(right.deviceTicksFor(1000), 3333);
+      expect(left.deviceTicksFor(600), 2000);
+      expect(right.deviceTicksFor(1300), 4333);
+
+      left.deviceTicksFor(0xffffff00);
+      left.reset();
+      expect(left.deviceTicksFor(1000), 3333);
+      expect(right.deviceTicksFor(1600), 5333);
     });
 
     test('the reassembler accepts a 79-byte PSVR2 frame', () {

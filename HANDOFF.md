@@ -204,7 +204,8 @@ All milestone planning and ordering is governed by [PLAN.md](docs/PLAN.md). Do n
 - **P1–P10 hardware verification**: physical Raspberry Pi testing sitting (P6 upstream loss comparison); Wi-Fi link is host-tested/loopback-only until then.
 
 ### M15 — PSVR2 Sense controller framework
-- **15.1 Firmware framework** merged in `WMR_Bridge` #46 (opt-in `WMR_CFG_PSVR2_SUPPORT=0` by default to preserve DRAM headroom).
+- **15.1 Firmware framework** merged in `WMR_Bridge` #46; PSVR2 support is compiled into every image on firmware `main` (no `WMR_CFG_PSVR2_SUPPORT=0` opt-in switch). Proposed in `WMR_Bridge` #317 (unmerged at the time of writing, host-tested only): `0x31` CRC-32 checks, two-part Feature `0x05` calibration reads and calibrated FF12/FF14 decode.
+- **Companion parser** `packages/wmr_core/lib/protocol/psvr2.dart` with per-controller 10/3 tick unwrapping, and Dart/Swift reassembler limits raised to 80 bytes for 79-byte PSVR2 frames. Dart is host-tested; the Swift test is added but not run here. Nothing has run on a PSVR2 controller.
 - **15.2–15.4 parked** — the owner has no PSVR2 controllers.
 
 ## 8. Lessons from this session (so you don't repeat them)
