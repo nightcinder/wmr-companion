@@ -12,7 +12,10 @@ const int wmrHandRight = 1;
 
 const int wmrFragmentHeaderSize = 12;
 const int wmrFragmentMagic = 0x52;
-const int wmrMaxFrame = 64;
+
+/// Maximum reassembled frame length; the protocol maximum is 80 and PSVR2
+/// input frames are 79 bytes (`wmr_psvr2_input_crc_ok`).
+const int wmrMaxFrame = 80;
 const int wmrMaxNotification = 244;
 const int attNotifyOverhead = 3;
 

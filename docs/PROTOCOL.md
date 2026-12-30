@@ -26,7 +26,10 @@ firmware protocol changes, update `packages/wmr_core/lib/protocol/`, the tests a
 together. The FF12 parts (`decoded_record.dart`, the FF12 UUID) mirror the
 `ff12-decoded-stream` branch at `8fcb6a1` (merged as `a0cba83`); see the FF12
 section. The FF14 parts (`decoded_batch.dart`, the FF14 UUID and minimum MTU)
-mirror `main` at `8f5921a`; see the FF14 section.
+mirror `main` at `8f5921a`; see the FF14 section. The PSVR2 parser
+(`psvr2.dart`) mirrors the post-0.3.28 CRC-32 and Feature `0x05` calibration
+work in WMR_Bridge `src/wmr_psvr2.{h,c}` and `tests/test_psvr2.c`; see
+"PSVR2 parser" below.
 
 | Firmware | App |
 | --- | --- |
@@ -42,6 +45,7 @@ mirror `main` at `8f5921a`; see the FF14 section.
 | FF16 firmware version, Pi endpoint document | `packages/wmr_core/lib/protocol/firmware_version.dart` |
 | FF15 echo | `packages/wmr_core/lib/protocol/echo.dart` |
 | FF17 control and status v2 | `packages/wmr_core/lib/protocol/controller_control.dart` |
+| `src/wmr_psvr2.{h,c}`, `tests/test_psvr2.c` (post-0.3.28, host-tested only) | `packages/wmr_core/lib/protocol/psvr2.dart`, `packages/wmr_core/test/protocol/psvr2_test.dart` |
 
 The encoder is in the app only so `FakeWmrBridge` and the tests can produce
 the exact notifications the ESP32 sends.
@@ -59,10 +63,9 @@ the exact notifications the ESP32 sends.
   combined is specified in [TIMELINE.md](TIMELINE.md) (specified, not
   implemented).
 - **Maximum frame.** The spec value is 80 bytes (`0 < total_len <= 80`,
-  `WMR_CFG_MAX_FRAME`). The app's reassembler uses `wmrMaxFrame = 64`
-  (`wmr_fragment.dart`), which accepts WMR (46) and Switch (50) frames and
-  rejects a PSVR2 frame (79) as malformed. That is an app deviation to fix,
-  not a second spec value.
+  `WMR_CFG_MAX_FRAME`). The app's reassembler uses `wmrMaxFrame = 80`
+  (`wmr_fragment.dart`), so it accepts WMR (46), Switch (50) and PSVR2 (79)
+  frames and still rejects a frame whose length field is above 80.
 - **Sequence accounting** (`ControllerService`), per hand, using modular
   `sequenceDelta`: delta > 1 adds `delta - 1` to `gaps`; delta <= 0 counts as
   `outOfOrder` (duplicate, reorder, or ESP32 reboot). The first frame after
@@ -225,13 +228,13 @@ fragmentation. Little-endian; floats are IEEE 754 binary32.
 | --- | --- | --- | --- |
 | 0 | u8 | `version` | `1`; ignore records with another version |
 | 1 | u8 | `hand` | 0 LEFT, 1 RIGHT |
-| 2 | u8 | `flags` | bit0 `CALIBRATED`: 0 for WMR and PSVR2 records; set by the ESP32 for a Switch record decoded with a valid factory calibration. Bits 1-3 are proposed (see "Protocol proposals") and 0 today |
+| 2 | u8 | `flags` | bit0 `CALIBRATED`: set by the ESP32 for a Switch record decoded with a valid factory calibration and for a PSVR2 record decoded with a valid Feature `0x05` calibration; 0 for WMR records and for PSVR2 records using default scales. Bits 1-3 are proposed (see "Protocol proposals") and 0 today |
 | 3 | u8 | `buttons` | bit0 stick click, 1 home, 2 menu, 3 squeeze, 4 trackpad click, 5 BT pairing, 6 trackpad touch |
 | 4 | u32 | `sequence` | same per-hand number as the raw FF11 frame it came from |
 | 8 | u64 | `rx_time_us` | Bridge receive clock in microseconds: ESP32 `esp_timer_get_time()` at receipt; on a Pi a user-space stamp taken when the daemon reads the report. Diagnostics and clock alignment only, never the sample time |
 | 16 | u32 | `device_ticks` | controller timer, 100 ns/tick, wraps at 2^32; the sensor clock |
-| 20 | 3 x f32 | `gyro` | rad/s, uncalibrated, raw sensor axes |
-| 32 | 3 x f32 | `accel` | m/s^2 (about 10.0-10.1 at rest, not 9.81), uncalibrated, raw sensor axes |
+| 20 | 3 x f32 | `gyro` | rad/s, raw sensor axes; uncalibrated for WMR, calibrated when `CALIBRATED` is set (PSVR2 valid Feature `0x05` or Switch factory calibration) |
+| 32 | 3 x f32 | `accel` | m/s^2 (about 10.0-10.1 at rest for uncalibrated WMR, not 9.81), raw sensor axes; calibrated when `CALIBRATED` is set |
 | 44 | i16 | `temperature_raw` | scale not established |
 | 46 | 2 x i16 | `stick` x, y | -32767..32767 |
 | 50 | 2 x i16 | `trackpad` x, y | -32767..32767, 0 when untouched |
@@ -283,9 +286,12 @@ those axes are **unverified** in the firmware's own docs
 
 ### Not in this app yet
 
-The app does not apply calibration. The uncalibrated values are used, the gyro
+For uncalibrated WMR records the app uses the uncalibrated values; the gyro
 bias is estimated by the app, and `temperature_raw`, `trackpad`, `trigger` and
 `battery` are ignored apart from parsing them. `stick` is normalized (see "Stick centre").
+Records flagged `CALIBRATED` (firmware-calibrated Switch or PSVR2) bypass the
+app's FF13 calibration step; the companion does not yet request Feature `0x05`
+itself or apply PSVR2 calibration in the app pipeline.
 
 ## FF13 config block in the app
 
@@ -445,6 +451,57 @@ For that hand only:
   as out-of-order. Records that already carry the spacing are unchanged. The
   debug screen feeds the FF17 model in; a hand that is never marked Switch
   keeps the plain WMR tick path.
+
+## PSVR2 parser (host-tested, not integrated)
+
+`packages/wmr_core/lib/protocol/psvr2.dart` parses bridge-captured PSVR2 `0x31`
+frames and Feature `0x05` calibration reports, mirroring the post-0.3.28
+firmware work in WMR_Bridge `src/wmr_psvr2.{h,c}` (unreleased at the time of
+writing). It is a standalone pure-Dart parser: the app's streaming pipeline,
+FF13 reader and UI do not call it yet, and nothing here has run on a PSVR2
+controller.
+
+Protocol constants and math come from Monado's `pssense` driver:
+
+- [Monado `pssense_protocol.h`](https://gitlab.freedesktop.org/monado/monado/-/raw/main/src/xrt/drivers/pssense/pssense_protocol.h):
+  `INPUT_REPORT_ID_BLUETOOTH 0x31`, input CRC seed `0xa1`, 78-byte Bluetooth
+  input report, Feature report length 64, Feature `0x05`
+  (`CALIBRATION_DATA_FEATURE_REPORT_ID`), CRC seed `0xa3`, part IDs `0x00` and
+  `0x81`, 116-byte `struct pssense_calibration_data` and its field offsets,
+  and `struct pssense_input_report_common` field offsets.
+- [Monado `pssense_driver.c`](https://gitlab.freedesktop.org/monado/monado/-/raw/main/src/xrt/drivers/pssense/pssense_driver.c):
+  `pssense_handle_read` (CRC over input report), `pssense_get_calibration_data`
+  (Feature `0x05` CRC and two-part read), `parse_pssense_calibration` (gyro and
+  accel bias/scale formulas), and the default scales.
+
+The bridge frame is 79 bytes: `0xa1` (HID DATA header), `0x31` (report ID), 77
+payload bytes, then a little-endian CRC-32 at bytes 75..78. `psvr2InputCrcOk`
+checks the length, header, report ID and CRC: standard reflected CRC-32
+(polynomial `0xedb88320`, start/final XOR `0xffffffff`) seeded with `0xa1`,
+covering the 74 bytes `frame[1..74]` before the CRC (Monado seeds `crc32_le`
+with `0xa1` and feeds the 74 report bytes). A Feature `0x05` report is 64
+bytes: ID `0x05`, part ID, 58 data bytes, then a little-endian CRC-32 at bytes
+60..63, seeded with `0xa3` over the first 60 bytes.
+
+`Psvr2CalibrationAssembler.addReport` accepts the two valid parts in either
+order (part `0x00` at offset 0, part `0x81` at offset 58), ignores reports with
+a bad CRC, ID, length or part ID, and returns `invalid`, `stored` or `complete`.
+`Psvr2Calibration.parse` applies Monado's math to the 116-byte block:
+`radPerSecRef = (ref1 + ref2) * 0.5 * pi / 180` (falling back to `3 * pi` if
+not positive), gyro scale = `radPerSecRef / ((|plus - bias| + |minus - bias|) /
+2)`, accel bias = `(plus + minus) / 2`, accel scale = `(1 / (plus - bias)) *
+9.80665`; decoded value = `(raw - bias) * scale`. A zero or non-finite span
+makes the block unusable (`null`), matching the bridge's guard against
+infinite scales. Without a valid calibration the default Monado scales are
+`pi / 1024` rad/s per gyro count and `9.80665 / 4096` m/s^2 per accel count,
+and `CALIBRATED` stays clear.
+
+`Psvr2InputReport.parse` and `parsePsvr2Frame` decode stick, trigger, buttons
+(PS -> home, Share/Options -> menu, L1/R1 -> squeeze, L3/R3 -> stick click),
+gyro, accel, `device_ticks = (imu_ticks * 333) ~/ 100` modulo 2^32,
+temperature and battery. Malformed frames or a bad CRC are rejected. The app
+does not yet select this parser for `ControllerModel.psvr2`; firmware decoded
+FF12/FF14 records are still what the app's pipeline consumes.
 
 ## FF12 in the app
 
@@ -632,11 +689,12 @@ The filter works in a z-up frame; `viewToFilter` maps view (X, Y, Z) to
    the right tolerance on a link that loses half the reports is untested.
 4. **Gyro scale** (`1e-5` rad/s per count) is unconfirmed in a real rotation.
 5. **How `universal_ble` reports ATT `0x80`** (see above).
-6. **The `CALIBRATED` flag.** 0 for WMR and PSVR2; the ESP32 sets it for a
-   Switch record decoded with factory calibration. The app counts such
-   records (`calibratedFlagged`), skips its own FF13 calibration for them
-   (`HandPipeline.add`) and still applies the axis table, which is unverified
-   for a Switch controller.
+6. **The `CALIBRATED` flag.** 0 for WMR; the ESP32 sets it for a Switch
+   record decoded with factory calibration and for a PSVR2 record decoded with
+   a valid Feature `0x05` calibration (default PSVR2 scales leave it clear).
+   The app counts such records (`calibratedFlagged`), skips its own FF13
+   calibration for them (`HandPipeline.add`) and still applies the axis table,
+   which is unverified for a Switch controller or PSVR2 controller.
 7. **Bandwidth.** Both hands at about 360 notifications/s on one connection is
    a firmware bench item; the app will show whatever arrives (`rate`).
 8. **Period regularity** for the missing-report count (see "Timing").

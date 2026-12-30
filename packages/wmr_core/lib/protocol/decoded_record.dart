@@ -10,7 +10,8 @@ import 'dart:typed_data';
 const int wmrDecodedSize = 56;
 const int wmrDecodedVersion = 1;
 
-/// `flags` bit 0. Always clear in version 1.
+/// `flags` bit 0: set when the firmware applied valid PSVR2 Feature `0x05`
+/// calibration or Switch factory calibration; clear for WMR default scales.
 const int wmrDecodedFlagCalibrated = 0x01;
 
 /// Controller timer period: 100 ns per tick (from Monado, not measured).
