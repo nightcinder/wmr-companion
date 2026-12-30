@@ -96,5 +96,6 @@ sample.
 
 ## Known differences the file does not paper over
 
-- The app's raw reassembler caps a frame at 64 bytes (`wmrMaxFrame`) while
-  the spec value is 80. The vectors use 46-byte frames only.
+- The app's raw reassembler uses the spec value of 80 bytes (`wmrMaxFrame`,
+  raised from 64 so 79-byte PSVR2 frames reassemble). The vectors use 46-byte
+  WMR frames only and do not exercise PSVR2 frames.

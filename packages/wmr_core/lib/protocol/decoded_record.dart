@@ -10,7 +10,9 @@ import 'dart:typed_data';
 const int wmrDecodedSize = 56;
 const int wmrDecodedVersion = 1;
 
-/// `flags` bit 0. Always clear in version 1.
+/// `flags` bit 0: set when the firmware applied Switch factory calibration or
+/// valid PSVR2 Feature `0x05` calibration (PSVR2 support proposed in
+/// WMR_Bridge #317); clear for WMR default scales.
 const int wmrDecodedFlagCalibrated = 0x01;
 
 /// Controller timer period: 100 ns per tick (from Monado, not measured).
@@ -32,7 +34,8 @@ const int wmrBtnTrackpadTouch = 0x40;
 enum DecodedParseError { wrongLength, unknownVersion, badHand }
 
 /// One decoded sample. Gyro in rad/s and accel in m/s^2, both in the
-/// controller's raw sensor axes (uncalibrated).
+/// controller's raw sensor axes. Values are calibrated when [calibrated] is
+/// set; otherwise they use the model's default scales (uncalibrated WMR).
 class DecodedRecord {
   const DecodedRecord({
     required this.hand,

@@ -58,7 +58,9 @@ public enum WMRConstants {
 
     public static let fragmentMagic: UInt8 = 0x52
     public static let fragmentHeaderSize: Int = 12
-    public static let maxFrameSize: Int = 64
+    /// Largest forwarded HID frame (FF11): WMR 46 bytes, Switch 50 bytes,
+    /// PSVR2 79 bytes. Must match `WMR_CFG_MAX_FRAME` (80) in WMR_Bridge.
+    public static let maxFrameSize: Int = 80
     public static let maxNotificationSize: Int = 244
     public static let attNotifyOverhead: Int = 3
 

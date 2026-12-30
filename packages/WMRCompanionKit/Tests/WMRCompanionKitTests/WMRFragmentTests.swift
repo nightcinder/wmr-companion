@@ -58,6 +58,43 @@ final class WMRFragmentTests: XCTestCase {
         XCTAssertEqual(reassembler.errors, 0)
     }
 
+    func testAcceptsPSVR2FrameAndRejectsOversizeFrame() {
+        XCTAssertEqual(WMRConstants.maxFrameSize, 80)
+
+        let psvr2Payload = Data([0xA1, 0x31] + Array(repeating: UInt8(7), count: 77))
+        XCTAssertEqual(psvr2Payload.count, 79)
+        let frame = WmrFrame(hand: .left, sequence: 300, data: psvr2Payload)
+
+        // Capacity 64 forces a two-fragment transfer of the 79-byte frame.
+        let fragments = encodeFrame(frame: frame, capacity: 64)
+        XCTAssertEqual(fragments.count, 2)
+
+        let reassembler = WmrReassembler()
+        var completedFrame: WmrFrame?
+        for fragment in fragments {
+            if case .frameComplete(let complete) = reassembler.push(fragment) {
+                completedFrame = complete
+            }
+        }
+        XCTAssertEqual(completedFrame, frame)
+        XCTAssertEqual(reassembler.framesComplete[0], 1)
+        XCTAssertEqual(reassembler.errors, 0)
+
+        // 81 bytes is over the 80-byte FF11 limit (PSVR2 is 79).
+        let oversize = WmrFrame(
+            hand: .left,
+            sequence: 301,
+            data: Data([0xA1, 0x31] + Array(repeating: UInt8(0), count: 79))
+        )
+        XCTAssertEqual(oversize.count, 81)
+        let oversizeFragments = encodeFrame(frame: oversize, capacity: 64)
+        XCTAssertEqual(oversizeFragments.count, 2)
+        let rejecting = WmrReassembler()
+        XCTAssertEqual(rejecting.push(oversizeFragments[0]), .errLength)
+        XCTAssertEqual(rejecting.errors, 1)
+        XCTAssertTrue(rejecting.framesComplete == [0, 0])
+    }
+
     func testMalformedFragments() {
         let reassembler = WmrReassembler()
 

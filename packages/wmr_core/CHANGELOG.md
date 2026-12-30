@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- PSVR2 parser (`lib/protocol/psvr2.dart`): CRC-32 verification and parsing
+  of 79-byte `0x31` input frames, parsing and two-part assembly of Feature
+  `0x05` calibration reports, Monado calibration bias/scale math (with the
+  zero-span invalid guard), and calibrated or default decode into
+  `DecodedRecord` with `CALIBRATED` set only for a valid calibration. Default
+  fallback scales are firmware constants, not Monado definitions.
+  `Psvr2TickTracker` unwraps the 32-bit IMU tick counter per controller and
+  converts at exact 10/3 `device_ticks` per IMU tick (`ticks * 1000 / 3` ns,
+  Monado `IMU_TICKS_TO_NS`), reset on reconnect. Host-tested only; not wired
+  into the app pipeline.
+- `wmrMaxFrame` raised from 64 to 80 (the protocol maximum) so 79-byte PSVR2
+  frames are accepted by `WmrReassembler`.
+
 ## 0.3.0
 
 - Version aligned with the v0.3.0 release; `wmr_fusion` constraint raised to `^0.3.0`.
