@@ -4,9 +4,9 @@ description: >-
   `release-unified` and the release dex check both use it, so a pull request
   exercises the same build a tag publishes.
 
-  The VITURE `libglasses.so` comes from the private repository
-  nightcinder/viture-sdk. Its licence allows it only inside the APK: never add a
-  step here that uploads, caches or prints it, and keep the Gradle cache
+  The VITURE `libglasses.so` and the Unity export come from the private
+  repository nightcinder/viture-sdk. VITURE's licence allows them only inside the
+  APK: never add a step here that uploads, caches or prints them, and keep the Gradle cache
   read-only, because Gradle's caches hold copies of the native libraries.
 
 inputs:
@@ -21,9 +21,6 @@ inputs:
     required: true
   key-password:
     description: Release key password
-    required: true
-  github-token:
-    description: Token that can read this repository's releases
     required: true
 
 runs:
@@ -106,16 +103,23 @@ runs:
 
     # Gate 1, the checkerboard captures and Gate 9 call into the VITURE C SDK,
     # so a release built without libglasses.so reports sdkUnavailable for all
-    # three (ONY-740). The file is pinned by size and digest, and the clone and
-    # the key are gone before the build starts.
-    - name: Stage the VITURE C SDK
+    # three (ONY-740). The Unity export carries VITURE's plugin, so it is private
+    # too: split into parts below GitHub's file size limit, because a deploy key
+    # can clone but cannot download release assets (ONYX-98). The sparse clone
+    # fetches only the two directories used here. Both files are pinned by
+    # digest, and the clone and the key are gone before the build starts.
+    - name: Fetch the VITURE C SDK and the approved Unity export
       shell: bash
       env:
         DEPLOY_KEY: ${{ inputs.viture-deploy-key }}
+        # ONY-856's approved export. A different digest is not the artifact the
+        # owner approved.
+        UNITY_EXPORT_VERSION: '1.4'
+        UNITY_EXPORT_SHA256: da077615c7925a37fea7c41f8815ff2ff25e760b7c5c4be3c04f84a7467bfae3
       run: |
         set -euo pipefail
         if [ -z "${DEPLOY_KEY:-}" ]; then
-          echo "::error::VITURE_SDK_DEPLOY_KEY is not set; libglasses.so cannot be read."
+          echo "::error::VITURE_SDK_DEPLOY_KEY is not set; nightcinder/viture-sdk cannot be read."
           exit 1
         fi
         work="$(mktemp -d "$RUNNER_TEMP/viture.XXXXXX")"
@@ -124,8 +128,13 @@ runs:
         # GitHub's published host key (https://api.github.com/meta).
         echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" \
           > "$work/known_hosts"
-        GIT_SSH_COMMAND="ssh -i $work/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$work/known_hosts" \
-          git clone --quiet --depth 1 git@github.com:nightcinder/viture-sdk.git "$work/sdk"
+        # Exported: the sparse checkout fetches the file contents over SSH too.
+        export GIT_SSH_COMMAND="ssh -i $work/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$work/known_hosts"
+        git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+          git@github.com:nightcinder/viture-sdk.git "$work/sdk"
+        git -C "$work/sdk" sparse-checkout set 2.4.1 "unity-export/$UNITY_EXPORT_VERSION"
+        git -C "$work/sdk" checkout --quiet
+
         src="$work/sdk/2.4.1/libglasses.so"
         test "$(stat -c%s "$src")" = "2076360" \
           || { echo "::error::libglasses.so is not the 2,076,360-byte 2.4.1 build"; exit 1; }
@@ -134,22 +143,9 @@ runs:
         mkdir -p apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a
         cp "$src" apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/libglasses.so
 
-    # The export is a 272 MB release asset on a stable tag, never a file in the
-    # repository or in this branch's history. The digest pins ONY-856's
-    # approved export; a different one is not the artifact the owner approved.
-    - name: Download the approved Unity export
-      shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.github-token }}
-        UNITY_EXPORT_TAG: unity-export-1.4
-        UNITY_EXPORT_SHA256: da077615c7925a37fea7c41f8815ff2ff25e760b7c5c4be3c04f84a7467bfae3
-      run: |
-        set -euo pipefail
         mkdir -p "$RUNNER_TEMP/unity-export"
-        gh release download "$UNITY_EXPORT_TAG" \
-          --repo "$GITHUB_REPOSITORY" \
-          --pattern unityLibrary.zip \
-          --dir "$RUNNER_TEMP/unity-export"
+        cat "$work/sdk/unity-export/$UNITY_EXPORT_VERSION"/unityLibrary.zip.part-* \
+          > "$RUNNER_TEMP/unity-export/unityLibrary.zip"
         echo "$UNITY_EXPORT_SHA256  $RUNNER_TEMP/unity-export/unityLibrary.zip" \
           | sha256sum --check --strict
 
@@ -224,9 +220,10 @@ runs:
           exit 1
         fi
 
-    - name: Remove the keystore and the staged VITURE SDK
+    - name: Remove the keystore, the staged VITURE SDK and the export
       if: ${{ always() }}
       shell: bash
       run: |
         rm -f apps/wmr_companion_app/android/wmr-release.keystore
         rm -f apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/libglasses.so
+        rm -rf "$RUNNER_TEMP/unity-export"

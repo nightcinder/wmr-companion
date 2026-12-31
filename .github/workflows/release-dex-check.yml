@@ -70,7 +70,6 @@ jobs:
           keystore-base64: ${{ secrets.WMR_RELEASE_KEYSTORE_BASE64 }}
           store-password: ${{ secrets.WMR_RELEASE_STORE_PASSWORD }}
           key-password: ${{ secrets.WMR_RELEASE_KEY_PASSWORD }}
-          github-token: ${{ github.token }}
 
       - uses: actions/upload-artifact@v7
         with:

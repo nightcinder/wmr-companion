@@ -76,7 +76,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
 - Never commit secrets, keystores, `key.properties`, or `local.properties`.
 
 ## Licensing (VITURE SDK)
-- Never commit, upload as a release asset, or publish as a CI artifact the VITURE SDK: no `libglasses.so` outside the built APK, no headers, no archive containing them. Only the APK may carry `libglasses.so` (`jniLibs/` is gitignored).
+- Never commit, upload as a release asset, or publish as a CI artifact the VITURE SDK: no `libglasses.so` outside the built APK, no headers, no archive containing them (the Unity export is one; it lives in the private `nightcinder/viture-sdk`). Only the APK may carry `libglasses.so` (`jniLibs/` is gitignored).
 - No VITURE SDK benchmark numbers in published material without VITURE's written consent. Do not use "VITURE" in the app name. Rules and clause numbers: `docs/VITURE_SDK.md`.
 
 ## Don'ts
