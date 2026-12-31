@@ -1,6 +1,8 @@
 import Foundation
 import Combine
 
+private typealias ConfigWindowEvent = Result<ConfigWindow, ConfigParseError>
+
 /// High-level client interface for the iOS companion application framework.
 public final class WMRCompanionClient: @unchecked Sendable {
     public static let shared = WMRCompanionClient()
@@ -114,6 +116,49 @@ public final class WMRCompanionClient: @unchecked Sendable {
         monadoKey: Data,
         timeoutSeconds: TimeInterval = 10.0
     ) async throws -> ControllerCalibration {
+        // Step 1: Write initial cursor
+        let initialCursor = encodeConfigCursor(hand: hand, offset: 0)
+        session.bleManager.writeConfigCursor(data: initialCursor)
+        session.bleManager.readConfigWindow()
+
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+
+        return try await withThrowingTaskGroup(of: ControllerCalibration.self) { group in
+            group.addTask {
+                // Windows and parse rejections share one stream so an invalid
+                // window fails this call promptly instead of being dropped by
+                // the session.
+                let events = Publishers.Merge(
+                    self.session.configWindowPublisher.map { ConfigWindowEvent.success($0) },
+                    self.session.configWindowErrorPublisher.map { ConfigWindowEvent.failure($0) }
+                ).eraseToAnyPublisher()
+                return try await self.consumeConfigWindows(
+                    events.values,
+                    hand: hand,
+                    monadoKey: monadoKey
+                )
+            }
+            group.addTask {
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining > 0 {
+                    try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                }
+                throw ConfigDecodeError.jsonParseError("Timeout waiting for controller calibration")
+            }
+
+            guard let calibration = try await group.next() else {
+                throw ConfigDecodeError.jsonParseError("Timeout waiting for controller calibration")
+            }
+            group.cancelAll()
+            return calibration
+        }
+    }
+
+    private func consumeConfigWindows(
+        _ windowStream: AsyncPublisher<AnyPublisher<ConfigWindowEvent, Never>>,
+        hand: WMRHand,
+        monadoKey: Data
+    ) async throws -> ControllerCalibration {
         var cursorOffset: UInt32 = 0
         var accumulatedBlob = Data()
         var expectedTotal: UInt32 = 0
@@ -121,19 +166,13 @@ public final class WMRCompanionClient: @unchecked Sendable {
         var attempts = 0
         let maxAttempts = 20
 
-        // Step 1: Subscribe to windows BEFORE initiating write to prevent race
-        let windowStream = session.configWindowPublisher.values
-
-        // Step 2: Write initial cursor
-        let initialCursor = encodeConfigCursor(hand: hand, offset: 0)
-        session.bleManager.writeConfigCursor(data: initialCursor)
-        session.bleManager.readConfigWindow()
-
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
-
-        for await window in windowStream {
-            if Date() > deadline {
-                throw ConfigDecodeError.jsonParseError("Timeout waiting for controller calibration")
+        for await event in windowStream {
+            let window: ConfigWindow
+            switch event {
+            case .failure(let error):
+                throw ConfigDecodeError.jsonParseError(configWindowErrorMessage(error))
+            case .success(let value):
+                window = value
             }
 
             guard window.hand == hand else { continue }
@@ -217,6 +256,21 @@ public final class WMRCompanionClient: @unchecked Sendable {
             }
         case .failure(let err):
             throw err
+        }
+    }
+
+    private func configWindowErrorMessage(_ error: ConfigParseError) -> String {
+        switch error {
+        case .tooShort:
+            return "Config window too short"
+        case .unknownVersion:
+            return "Unknown config window version"
+        case .unknownState:
+            return "Unknown config state"
+        case .badHand:
+            return "Invalid config window hand"
+        case .totalTooLarge:
+            return "Config block exceeds maximum size"
         }
     }
 }

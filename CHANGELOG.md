@@ -58,12 +58,12 @@ keeps its own changelog. This file records the release as a whole.
   clamping, transport clock switches, and stream restarts (ONY-1854).
 - App updater: update checks and APK downloads are now bounded. Release and
   checksum documents have an 8 s overall deadline. The APK download has a 30 s
-  deadline for response headers, a 30 s body stall timeout between chunks, and
-  a 15 min overall cap, so a slow but progressing download can finish while a
-  stalled one is aborted. On expiry the HTTP client is aborted, the download
-  fails with `AppReleaseException`, any partial APK is deleted, and the
-  controller leaves its busy state so the update can be retried (#429).
-  Host-tested only; no device install run.
+  deadline for response headers and a 30 s body stall timeout between chunks,
+  so a slow but progressing download can finish while a stalled one is
+  aborted. On expiry the HTTP client is aborted, the download fails with
+  `AppReleaseException`, any partial APK is deleted, and the controller leaves
+  its busy state so the update can be retried (#429). Host-tested only; no
+  device install run.
 
 ## 0.3.27+35
 

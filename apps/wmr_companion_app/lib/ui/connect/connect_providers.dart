@@ -21,6 +21,7 @@ import '../../services/app_release_checker.dart';
 import '../../services/bridge_token_store.dart';
 import '../../services/bridge_update_settings_store.dart';
 import '../../services/known_bridge_store.dart';
+import '../../services/release_document_fetcher.dart';
 import '../debug/stream_settings.dart';
 
 /// The real BLE transport. Created on first use, so the fake-bridge path
@@ -3111,7 +3112,7 @@ class BridgeReleaseChecker {
     this.cacheFor = const Duration(hours: 1),
     this.forcedCheckFloor = const Duration(seconds: 30),
     this.requestTimeout = const Duration(seconds: 8),
-  }) : _fetch = fetch ?? _fetchLatestReleaseDocument,
+  }) : _fetch = fetch ?? fetchReleaseDocument,
        _clock = clock ?? DateTime.now;
 
   /// Shown when the request fails, times out or GitHub refuses it.
@@ -3235,20 +3236,6 @@ class BridgeReleaseChecker {
       if (highest == null || version.compareTo(highest) > 0) highest = version;
     }
     return highest;
-  }
-
-  static Future<String?> _fetchLatestReleaseDocument(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
-    try {
-      final request = await client.getUrl(uri);
-      // GitHub rejects API requests that do not identify a client.
-      request.headers.set(HttpHeaders.userAgentHeader, 'wmr-companion');
-      final response = await request.close();
-      if (response.statusCode != HttpStatus.ok) return null;
-      return await utf8.decoder.bind(response).join();
-    } finally {
-      client.close(force: true);
-    }
   }
 }
 

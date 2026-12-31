@@ -1684,7 +1684,6 @@ void main() {
               fetchTimeout: const Duration(seconds: 1),
               downloadHeaderTimeout: const Duration(seconds: 1),
               downloadStallTimeout: const Duration(milliseconds: 150),
-              downloadTimeout: const Duration(seconds: 2),
             ),
           ),
           appInstallerProvider.overrideWithValue(installer),

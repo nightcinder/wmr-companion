@@ -798,6 +798,74 @@ void main() {
     });
 
     test(
+      'disconnect after duplicate connects leaves the bridge disconnected',
+      () async {
+        final gate = adapter.connectGate = Completer<void>();
+        final first = t.connect(id);
+        final second = t.connect(id);
+        final disconnect = t.disconnect(id);
+        await pumpUntil(() => adapter.calls.contains('connect'));
+        gate.complete();
+        adapter.connectGate = null;
+        await Future.wait([first, second, disconnect])
+            .timeout(const Duration(seconds: 2));
+
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(1));
+        expect(t.statusFor(id).phase, BleLinkPhase.disconnected);
+        expect(
+          await t.connectionState(id).first,
+          BleConnectionState.disconnected,
+        );
+        expect(t.negotiatedMtu(id), isNull);
+      },
+    );
+
+    test(
+      'connect while a disconnect is pending starts a fresh attempt',
+      () async {
+        await t.connect(id);
+        final disconnect = t.disconnect(id);
+        final connect = t.connect(id);
+        await Future.wait([disconnect, connect])
+            .timeout(const Duration(seconds: 2));
+
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+        expect(t.statusFor(id).phase, BleLinkPhase.ready);
+        expect(await t.connectionState(id).first, BleConnectionState.connected);
+        expect(t.negotiatedMtu(id), 185);
+      },
+    );
+
+    test(
+      'link loss drops the in-flight attempt and allows a fresh connect',
+      () async {
+        final gate = adapter.connectGate = Completer<void>();
+        final expectedFailure = throwsA(
+          isA<BleTransportException>().having(
+            (e) => e.phase,
+            'phase',
+            BleLinkPhase.connectionLost,
+          ),
+        );
+        final first = expectLater(t.connect(id), expectedFailure);
+        await pumpUntil(() => adapter.calls.contains('connect'));
+
+        adapter.dropLink();
+        await pump();
+        expect(t.statusFor(id).phase, BleLinkPhase.connectionLost);
+
+        adapter.connectGate = null;
+        final second = t.connect(id);
+        gate.complete();
+        await Future.wait([first, second]).timeout(const Duration(seconds: 2));
+
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+        expect(t.statusFor(id).phase, BleLinkPhase.ready);
+        expect(await t.connectionState(id).first, BleConnectionState.connected);
+      },
+    );
+
+    test(
       'subscribe stays accepted while a setup is in flight after disconnect',
       () async {
         final gate = adapter.mtuGate = Completer<void>();

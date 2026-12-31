@@ -227,6 +227,39 @@ void main() {
       },
     );
 
+    test('off reports a connect queued behind another device', () async {
+      const other = 'bridge-b';
+      final gate = adapter.connectGate = Completer<void>();
+      final expectedOff = throwsA(
+        isA<BleTransportException>().having(
+          (e) => e.phase,
+          'phase',
+          BleLinkPhase.bluetoothOff,
+        ),
+      );
+      final first = expectLater(t.connect(id), expectedOff);
+      final second = expectLater(t.connect(other), expectedOff);
+      await pump();
+      expect(adapter.calls, ['connect']);
+
+      adapter.emitAvailability(BleAvailability.poweredOff);
+      await pump();
+
+      expect(t.statusFor(id).phase, BleLinkPhase.bluetoothOff);
+      expect(t.statusFor(other).phase, BleLinkPhase.bluetoothOff);
+      expect(t.statusFor(other).message, 'Bluetooth is turned off');
+      expect(
+        await t.connectionState(other).first,
+        BleConnectionState.disconnected,
+      );
+
+      adapter.connectGate = null;
+      gate.complete();
+      await Future.wait([first, second]).timeout(settleBound);
+      expect(t.statusFor(other).phase, BleLinkPhase.bluetoothOff);
+      expect(adapter.calls.where((c) => c == 'discoverServices'), isEmpty);
+    });
+
     test('on followed by a redial re-subscribes the wanted stream', () async {
       await connectSubscribed();
 

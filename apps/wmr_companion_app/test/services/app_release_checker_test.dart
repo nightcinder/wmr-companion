@@ -345,7 +345,6 @@ void main() {
         fetchTimeout: const Duration(seconds: 1),
         downloadHeaderTimeout: const Duration(seconds: 1),
         downloadStallTimeout: const Duration(milliseconds: 150),
-        downloadTimeout: const Duration(seconds: 2),
       );
       var installs = 0;
 
@@ -369,6 +368,71 @@ void main() {
       expect(installs, 0);
       expect(await _updateDirectory(temp).list().toList(), isEmpty);
     });
+
+    test(
+      'a write failure aborts the download promptly and reaches the caller',
+      () async {
+        final directory = _updateDirectory(temp);
+        await directory.create(recursive: true);
+        final destination =
+            '${directory.path}${Platform.pathSeparator}$_apkName';
+        await Link(destination).create('/dev/full');
+        const chunks = 64;
+        const chunkSize = 4096;
+        var sent = 0;
+        final server = await StalledHttpServer.start((request, release) async {
+          if (request.uri.path == '/apk') {
+            request.response
+              ..statusCode = HttpStatus.ok
+              ..bufferOutput = false
+              ..contentLength = chunks * chunkSize;
+            final chunk = List<int>.filled(chunkSize, 0x41);
+            for (var i = 0; i < chunks; i++) {
+              request.response.add(chunk);
+              await request.response.flush();
+              sent++;
+              await Future<void>.delayed(const Duration(milliseconds: 20));
+            }
+            await request.response.close();
+            return;
+          }
+          if (request.uri.path == '/SHA256SUMS') {
+            request.response
+              ..statusCode = HttpStatus.ok
+              ..write('$_apkDigest  *$_apkName\n');
+            await request.response.close();
+            return;
+          }
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+        });
+        final subject = AppReleaseChecker(
+          tempDirectory: () async => temp,
+          fetchTimeout: const Duration(seconds: 1),
+          downloadHeaderTimeout: const Duration(seconds: 1),
+          downloadStallTimeout: const Duration(seconds: 1),
+        );
+
+        final stopwatch = Stopwatch()..start();
+        await expectLater(
+          subject.downloadVerified(_localRelease(server)),
+          throwsA(
+            isA<FileSystemException>().having(
+              (error) => error.osError?.errorCode,
+              'osError.errorCode',
+              28,
+            ),
+          ),
+        ).timeout(const Duration(seconds: 2));
+        stopwatch.stop();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+
+        expect(stopwatch.elapsed, lessThan(const Duration(seconds: 1)));
+        expect(sent, lessThan(chunks));
+        expect(await directory.list().toList(), isEmpty);
+      },
+      skip: !Platform.isLinux || !File('/dev/full').existsSync(),
+    );
 
     test(
       'a slow but progressing APK download survives past the stall timeout',
@@ -406,7 +470,6 @@ void main() {
           tempDirectory: () async => temp,
           downloadHeaderTimeout: const Duration(seconds: 1),
           downloadStallTimeout: const Duration(milliseconds: 250),
-          downloadTimeout: const Duration(seconds: 3),
         );
 
         final stopwatch = Stopwatch()..start();
@@ -438,7 +501,6 @@ void main() {
       final subject = AppReleaseChecker(
         tempDirectory: () async => temp,
         fetchTimeout: const Duration(milliseconds: 150),
-        downloadTimeout: const Duration(seconds: 2),
       );
 
       await expectLater(

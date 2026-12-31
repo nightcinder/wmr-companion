@@ -56,6 +56,7 @@ public final class WMRBridgeSession: @unchecked Sendable {
 
     // Config block tracking
     public let configWindowPublisher = PassthroughSubject<ConfigWindow, Never>()
+    public let configWindowErrorPublisher = PassthroughSubject<ConfigParseError, Never>()
 
     // FF16 firmware version and FF17 controller status
     public let firmwareVersionPublisher = PassthroughSubject<WMRFirmwareVersion, Never>()
@@ -123,9 +124,14 @@ public final class WMRBridgeSession: @unchecked Sendable {
             }
 
         case WMRConstants.configCharUUID:
-            // FF13 config window
-            if case .success(let window) = parseConfigWindow(notif.data) {
+            // FF13 config window. Publish rejections too so a pending fetch
+            // fails promptly instead of waiting for a window that cannot pass
+            // the parser.
+            switch parseConfigWindow(notif.data) {
+            case .success(let window):
                 configWindowPublisher.send(window)
+            case .failure(let error):
+                configWindowErrorPublisher.send(error)
             }
 
         case WMRConstants.versionCharUUID:

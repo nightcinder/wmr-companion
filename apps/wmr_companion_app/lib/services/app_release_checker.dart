@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:wmr_core/protocol/firmware_version.dart';
 
+import 'release_document_fetcher.dart';
+
 /// The GitHub Releases endpoint for the latest wmr-companion release.
 const String appLatestReleaseUrl =
     'https://api.github.com/repos/nightcinder/wmr-companion/releases/latest';
@@ -134,8 +136,8 @@ class AppReleaseException implements Exception {
 ///
 /// The built-in HTTP fetcher bounds release document and `SHA256SUMS`
 /// requests with [fetchTimeout]. The APK downloader bounds response headers
-/// with [downloadHeaderTimeout], body inactivity with [downloadStallTimeout],
-/// and the whole transfer with [downloadTimeout], so a slow but progressing
+/// with [downloadHeaderTimeout] and body inactivity with
+/// [downloadStallTimeout]; there is no overall cap, so a slow but progressing
 /// download can finish while a stalled header or body is aborted. On expiry
 /// the client is aborted and [AppReleaseException] is raised (and, for a
 /// download, the partial file is deleted by [downloadVerified]); [latest]
@@ -150,12 +152,6 @@ class AppReleaseChecker {
   /// Longest silence allowed between APK body chunks before aborting.
   static const Duration defaultDownloadStallTimeout = Duration(seconds: 30);
 
-  /// Generous overall cap on the APK download, including headers and body.
-  ///
-  /// The published unified APK is about 430 MB, so slow links still need
-  /// several minutes to finish a legitimate download.
-  static const Duration defaultDownloadTimeout = Duration(minutes: 15);
-
   AppReleaseChecker({
     AppReleaseFetcher? fetch,
     AppFileDownloader? download,
@@ -165,7 +161,6 @@ class AppReleaseChecker {
     Duration fetchTimeout = defaultFetchTimeout,
     Duration downloadHeaderTimeout = defaultDownloadHeaderTimeout,
     Duration downloadStallTimeout = defaultDownloadStallTimeout,
-    Duration downloadTimeout = defaultDownloadTimeout,
     this.cacheFor = const Duration(hours: 1),
   }) : _fetch = fetch ?? ((uri) => _fetchDocument(uri, timeout: fetchTimeout)),
        _download =
@@ -175,7 +170,6 @@ class AppReleaseChecker {
              destination,
              headerTimeout: downloadHeaderTimeout,
              stallTimeout: downloadStallTimeout,
-             overallTimeout: downloadTimeout,
            )),
        _tempDirectory = tempDirectory ?? getTemporaryDirectory,
        _clock = clock ?? DateTime.now,
@@ -235,8 +229,26 @@ class AppReleaseChecker {
       }
       return destination;
     } catch (_) {
-      if (await destination.exists()) await destination.delete();
+      await _deletePartial(destination);
       rethrow;
+    }
+  }
+
+  /// Removes a partial download without following symlinks or replacing the
+  /// download failure with a cleanup error.
+  static Future<void> _deletePartial(File destination) async {
+    try {
+      final type = await FileSystemEntity.type(
+        destination.path,
+        followLinks: false,
+      );
+      if (type == FileSystemEntityType.link) {
+        await Link(destination.path).delete();
+      } else if (type != FileSystemEntityType.notFound) {
+        await destination.delete();
+      }
+    } on FileSystemException {
+      // The download or verification failure is the error the caller needs.
     }
   }
 
@@ -289,29 +301,12 @@ class AppReleaseChecker {
     Uri uri, {
     required Duration timeout,
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
-      final requestFuture = () async {
-        final request = await client.getUrl(uri);
-        // GitHub rejects API requests that do not identify a client.
-        request.headers.set(HttpHeaders.userAgentHeader, 'wmr-companion');
-        final response = await request.close();
-        if (response.statusCode != HttpStatus.ok) return null;
-        return await utf8.decoder.bind(response).join();
-      }();
-      return await requestFuture.timeout(
-        timeout,
-        onTimeout: () {
-          // Closing the client aborts a connection that has accepted but is
-          // stalled before headers or partway through the body.
-          client.close(force: true);
-          throw const AppReleaseException(
-            'Timed out downloading the release document.',
-          );
-        },
+      return await fetchReleaseDocument(uri, timeout: timeout);
+    } on TimeoutException {
+      throw const AppReleaseException(
+        'Timed out downloading the release document.',
       );
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -320,14 +315,9 @@ class AppReleaseChecker {
     File destination, {
     required Duration headerTimeout,
     required Duration stallTimeout,
-    required Duration overallTimeout,
   }) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
-    final overallClock = Stopwatch()..start();
-    IOSink? sink;
-    StreamSubscription<List<int>>? subscription;
-    var aborted = false;
     var clientClosed = false;
     void closeClient() {
       if (clientClosed) return;
@@ -335,6 +325,8 @@ class AppReleaseChecker {
       client.close(force: true);
     }
 
+    IOSink? sink;
+    var failed = false;
     try {
       final headerFuture = () async {
         final request = await client.getUrl(uri);
@@ -342,12 +334,9 @@ class AppReleaseChecker {
         return request.close();
       }();
       final HttpClientResponse response;
-      final headerDeadline = headerTimeout <= overallTimeout
-          ? headerTimeout
-          : overallTimeout;
       try {
         response = await headerFuture.timeout(
-          headerDeadline,
+          headerTimeout,
           onTimeout: () {
             closeClient();
             throw const AppReleaseException(
@@ -367,53 +356,33 @@ class AppReleaseChecker {
         );
       }
       sink = destination.openWrite();
-      final body = Completer<void>();
-      subscription = response
-          .timeout(stallTimeout)
-          .listen(
-            (chunk) {
-              if (!aborted) sink?.add(chunk);
-            },
-            onError: (Object error, StackTrace stackTrace) {
-              if (aborted || body.isCompleted) return;
-              aborted = true;
-              if (error is TimeoutException) closeClient();
-              body.completeError(
-                error is TimeoutException
-                    ? const AppReleaseException(
-                        'Timed out receiving the update download.',
-                      )
-                    : error,
-                stackTrace,
-              );
-            },
-            onDone: () {
-              if (!aborted && !body.isCompleted) body.complete();
-            },
-            cancelOnError: true,
-          );
-      final remaining = overallTimeout - overallClock.elapsed;
-      if (remaining <= Duration.zero) {
+      try {
+        // IOSink.addStream pauses the response while each chunk is written to
+        // disk and surfaces a write error immediately, cancelling the response
+        // instead of buffering the rest of the APK in memory.
+        await sink.addStream(response.timeout(stallTimeout));
+      } on TimeoutException {
         closeClient();
-        throw const AppReleaseException('Timed out downloading the update.');
+        throw const AppReleaseException(
+          'Timed out receiving the update download.',
+        );
       }
-      await body.future.timeout(
-        remaining,
-        onTimeout: () {
-          aborted = true;
-          closeClient();
-          throw const AppReleaseException('Timed out downloading the update.');
-        },
-      );
+    } catch (_) {
+      failed = true;
+      rethrow;
     } finally {
-      // Stop any late chunks before [downloadVerified] deletes the partial
-      // file, and always release the connection.
-      aborted = true;
-      await subscription?.cancel();
-      subscription = null;
-      await sink?.close();
-      sink = null;
+      // Release the HTTP connection first so no late chunks can arrive while
+      // the file is closing. The body stream was already cancelled by
+      // [IOSink.addStream] on failure.
       closeClient();
+      try {
+        await sink?.close();
+      } catch (error, stackTrace) {
+        // A prior body/write error is the failure the caller needs to see.
+        if (!failed) Error.throwWithStackTrace(error, stackTrace);
+      } finally {
+        sink = null;
+      }
     }
   }
 }
