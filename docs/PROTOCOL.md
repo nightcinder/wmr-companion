@@ -312,6 +312,14 @@ calibration was parsed and shown but not applied to the fusion.
 | GATT read on the transport | `BleTransport.read` |
 | FF13 in the fake bridge | `FakeWmrBridge(configBlobs:...)` |
 
+A whole config block is at most 16384 bytes, the firmware's
+`WMR_CFG_MAX_BLOCK` (`WMR_Bridge` `src/wmr_cfg.h`). The Dart and Swift window
+parsers reject a larger `total_len` (`ConfigParseError.totalTooLarge`). Before
+allocating the blob, `ConfigClient` also requires the first READY window to
+have `offset == 0` and exactly `min(total_len, 496)` data bytes; an oversized,
+zero-length, or misaligned first window fails as
+`ConfigReadFailure.inconsistent`.
+
 Not done, deliberately:
 
 - **The XOR key table is not in this repository.** It is Monado's

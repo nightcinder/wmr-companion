@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- FF13 config windows reject a `total_len` above the firmware's 16384-byte
+  `WMR_CFG_MAX_BLOCK` (`ConfigParseError.totalTooLarge`), and `ConfigClient`
+  validates the READY first window (offset 0, positive bounded total, and
+  `min(total_len, 496)` data bytes) before allocating the blob, returning
+  `ConfigReadFailure.inconsistent` on a malformed window.
 - PSVR2 parser (`lib/protocol/psvr2.dart`): CRC-32 verification and parsing
   of 79-byte `0x31` input frames, parsing and two-part assembly of Feature
   `0x05` calibration reports, Monado calibration bias/scale math (with the

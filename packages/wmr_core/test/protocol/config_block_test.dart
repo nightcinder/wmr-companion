@@ -98,4 +98,29 @@ void main() {
       ConfigParseError.unknownState,
     );
   });
+
+  test('window total length is capped at the firmware block limit', () {
+    final atLimit = encodeConfigWindow(
+      hand: 0,
+      state: ConfigState.ready,
+      blob: _ramp(wmrConfigMaxBlock),
+    );
+    final parsed = parseConfigWindow(atLimit).window!;
+    expect(parsed.totalLen, wmrConfigMaxBlock);
+
+    Uint8List withTotal(Uint8List value, int total) {
+      final out = Uint8List.fromList(value);
+      ByteData.sublistView(out).setUint32(4, total, Endian.little);
+      return out;
+    }
+
+    expect(
+      parseConfigWindow(withTotal(atLimit, wmrConfigMaxBlock + 1)).error,
+      ConfigParseError.totalTooLarge,
+    );
+    expect(
+      parseConfigWindow(withTotal(atLimit, 0xffffffff)).error,
+      ConfigParseError.totalTooLarge,
+    );
+  });
 }

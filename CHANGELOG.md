@@ -5,6 +5,14 @@ keeps its own changelog. This file records the release as a whole.
 
 ## Unreleased
 
+- `wmr_core`: bound FF13 config reads to the firmware's 16 KiB
+  `WMR_CFG_MAX_BLOCK` (16384 bytes). The Dart parser rejects an oversized
+  `total_len` with `ConfigParseError.totalTooLarge`, and `ConfigClient`
+  validates a READY first window (offset 0, bounded positive total, and
+  exactly `min(total_len, 496)` data bytes) before allocating the blob,
+  returning `ConfigReadFailure.inconsistent` for malformed windows. The Swift
+  `WMRCompanionKit` parser and calibration reader enforce the same limit and
+  window shape. Host-tested Dart; Swift tests not run here.
 - `wmr_core`: add a standalone pure-Dart PSVR2 protocol parser
   (`packages/wmr_core/lib/protocol/psvr2.dart`) for 79-byte `0x31` frames and
   Feature `0x05` calibration: CRC-32 checks, two-part calibration assembly in

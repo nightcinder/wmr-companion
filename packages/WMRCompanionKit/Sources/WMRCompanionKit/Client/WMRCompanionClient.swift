@@ -146,6 +146,9 @@ public final class WMRCompanionClient: @unchecked Sendable {
                     guard expectedTotal > WMRConstants.configSkipBytes else {
                         throw ConfigDecodeError.blockTooShort
                     }
+                    guard expectedTotal <= UInt32(WMRConstants.configMaxBlock) else {
+                        throw ConfigDecodeError.jsonParseError("Config block exceeds maximum size")
+                    }
                 } else {
                     guard window.totalLen == expectedTotal, window.crc32 == expectedCrc else {
                         throw ConfigDecodeError.jsonParseError("Config block metadata changed mid-stream")
@@ -154,6 +157,13 @@ public final class WMRCompanionClient: @unchecked Sendable {
 
                 guard window.offset == cursorOffset else {
                     throw ConfigDecodeError.jsonParseError("Window offset mismatch: expected \(cursorOffset), got \(window.offset)")
+                }
+
+                let remaining = expectedTotal - window.offset
+                let expectedWindow = min(remaining, UInt32(WMRConstants.configWindowMax))
+                guard UInt32(window.data.count) == expectedWindow else {
+                    throw ConfigDecodeError.jsonParseError(
+                        "Window length mismatch: expected \(expectedWindow), got \(window.data.count)")
                 }
 
                 accumulatedBlob.append(window.data)

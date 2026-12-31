@@ -130,6 +130,23 @@ class ConfigClient {
       }
 
       final total = first.totalLen;
+      final expectedFirst = total < wmrConfigWindowMax
+          ? total
+          : wmrConfigWindowMax;
+      if (total <= 0 ||
+          total > wmrConfigMaxBlock ||
+          first.state != ConfigState.ready ||
+          first.offset != 0 ||
+          first.data.length != expectedFirst) {
+        return ConfigReadResult.failed(
+          ConfigReadFailure.inconsistent,
+          state: first.state,
+          detail:
+              'first window: state ${first.state.name}, total $total, '
+              'offset ${first.offset}, ${first.data.length} bytes '
+              '(expected $expectedFirst)',
+        );
+      }
       final crc = first.crc32;
       final blob = Uint8List(total);
       var got = 0;

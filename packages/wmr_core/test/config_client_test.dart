@@ -126,6 +126,67 @@ void main() {
     expect(r.failure, ConfigReadFailure.inconsistent);
   });
 
+  test('reads a block at the firmware size cap', () async {
+    final blob = _ramp(wmrConfigMaxBlock);
+    final client = await setUp0(blobs: [blob, null]);
+    final r = await client.read(0);
+    expect(r.failure, isNull);
+    expect(r.blob, blob);
+  });
+
+  test('rejects a block one byte above the firmware size cap', () async {
+    final client = await setUp0(blobs: [_ramp(wmrConfigMaxBlock + 1), null]);
+    final r = await client.read(0);
+    expect(r.failure, ConfigReadFailure.inconsistent);
+    expect(r.blob, isNull);
+  });
+
+  test('a huge first-window total is rejected without allocating', () async {
+    final client = await setUp0(blobs: [_ramp(wmrConfigWindowMax), null]);
+    final inner = transport.onRead!;
+    transport.onRead = (id, c) async {
+      final v = Uint8List.fromList(await inner(id, c));
+      ByteData.sublistView(v).setUint32(4, 0xffffffff, Endian.little);
+      return v;
+    };
+    final r = await client.read(0);
+    expect(r.failure, ConfigReadFailure.inconsistent);
+    expect(r.blob, isNull);
+  });
+
+  test('rejects a READY first window with zero total length', () async {
+    final client = await setUp0(blobs: [null, null]);
+    final header = Uint8List(wmrConfigHeaderSize);
+    header[0] = wmrConfigVersion;
+    header[2] = ConfigState.ready.code;
+    transport.onRead = (id, c) async => header;
+    final r = await client.read(0);
+    expect(r.failure, ConfigReadFailure.inconsistent);
+  });
+
+  test('rejects a first window that does not start at offset 0', () async {
+    final client = await setUp0(blobs: [_ramp(600), null]);
+    final inner = transport.onRead!;
+    transport.onRead = (id, c) async {
+      final v = Uint8List.fromList(await inner(id, c));
+      ByteData.sublistView(v).setUint32(8, 1, Endian.little);
+      return v;
+    };
+    final r = await client.read(0);
+    expect(r.failure, ConfigReadFailure.inconsistent);
+  });
+
+  test('rejects a first window with the wrong payload length', () async {
+    final client = await setUp0(blobs: [_ramp(600), null]);
+    final inner = transport.onRead!;
+    transport.onRead = (id, c) async {
+      final v = await inner(id, c);
+      return v.sublist(0, v.length - 1);
+    };
+    final r = await client.read(0);
+    expect(r.failure, ConfigReadFailure.inconsistent);
+  });
+
   test('a bridge without FF13 is reported as unsupported', () async {
     const old = FakeDevice(
       id: 'old',

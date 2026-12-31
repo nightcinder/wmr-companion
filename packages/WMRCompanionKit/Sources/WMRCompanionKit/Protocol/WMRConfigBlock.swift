@@ -12,6 +12,7 @@ public enum ConfigParseError: Error, Equatable, Sendable {
     case unknownVersion
     case unknownState
     case badHand
+    case totalTooLarge
 }
 
 public struct ConfigWindow: Equatable, Sendable {
@@ -81,6 +82,9 @@ public func parseConfigWindow(_ data: Data) -> Result<ConfigWindow, ConfigParseE
     }
 
     let totalLen = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self).littleEndian }
+    guard totalLen <= UInt32(WMRConstants.configMaxBlock) else {
+        return .failure(.totalTooLarge)
+    }
     let offset = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self).littleEndian }
     let crcVal = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self).littleEndian }
     let payload = data.subdata(in: WMRConstants.configHeaderSize..<data.count)
