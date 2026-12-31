@@ -97,12 +97,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        codes="$(docker exec mobsf cat /tmp/jadx-exit)"
-        echo "JADX exit codes:" $codes
-        if [ -z "$codes" ] || grep -qvxE '0|3' <<<"$codes"; then
-          echo "::error::JADX did not finish a decompile; the findings are incomplete."
-          exit 1
-        fi
+        docker exec mobsf cat /tmp/jadx-exit | tool/mobsf_jadx_check.sh
 
     # Finding titles and library hashes only. MobSF's full report quotes
     # strings out of the native libraries, libglasses.so included, so it never

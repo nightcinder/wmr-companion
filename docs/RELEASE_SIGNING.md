@@ -221,8 +221,8 @@ green tag run means the published unified APK matches this document.
 ## Release body
 
 `release-unified` renders the body from first-parent history with
-`tool/release_notes.py`: one bullet per pull request merged since the previous
-version tag (a squash commit subject ending in `(#123)`), plus the assets the
+`tool/release_notes.py`: one bullet per pull request merged since the last
+published release (a squash commit subject ending in `(#123)`), plus the assets the
 tag publishes. The body is written to the run summary and passed to
 `gh release create --notes-file`; a re-run refreshes an existing release's
 notes. The generator and its tests use no network, so `python3 -m unittest -v

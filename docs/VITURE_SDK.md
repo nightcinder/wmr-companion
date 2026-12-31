@@ -26,8 +26,9 @@ debug flavor does not stage the SDK. The `jniLibs/` path is gitignored.
 
 The repository is public, so its logs, artifacts and caches are readable by
 others. The build keeps the Gradle cache read-only (Gradle's caches hold copies
-of native libraries), and the MobSF gate uploads finding titles only (the full
-report quotes strings from the libraries). Pull requests from forks get no
+of native libraries), and the MobSF gate uploads only finding titles, the native
+library inventory and its diff (MobSF's full report quotes strings from the
+libraries). Pull requests from forks get no
 secrets and skip the release dex check.
 
 ## Licence conditions

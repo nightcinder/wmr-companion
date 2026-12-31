@@ -34,7 +34,7 @@ on:
       - '.github/actions/**'
       - 'tool/mobsf_scan.py'
       - 'tool/release_baseline.py'
-      - 'tool/mobsf_jadx.sh'
+      - 'tool/mobsf_jadx*.sh'
       # Editing this workflow must exercise it.
       - '.github/workflows/release-dex-check.yml'
 

@@ -9,6 +9,7 @@ returns, so the diff and the gate run without an SDK.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -250,6 +251,22 @@ class GateTest(unittest.TestCase):
     def test_a_mobsf_failure_stops(self) -> None:
         down = RuntimeError("curl exited 56")
         self.assertEqual(self.run_gate(report(), down)[0], 1)
+
+
+class JadxExitCodeTest(unittest.TestCase):
+    def check(self, codes: str) -> int:
+        script = Path(__file__).resolve().parent / "mobsf_jadx_check.sh"
+        return subprocess.run(
+            [str(script)], input=codes, text=True, capture_output=True
+        ).returncode
+
+    def test_finished_decompiles_pass(self) -> None:
+        for codes in ("3\n", "0\n3\n"):
+            self.assertEqual(self.check(codes), 0, repr(codes))
+
+    def test_anything_else_stops(self) -> None:
+        for codes in ("", "1\n", "3\n137\n", "30\n"):
+            self.assertEqual(self.check(codes), 1, repr(codes))
 
 
 class CommandLineTest(unittest.TestCase):
