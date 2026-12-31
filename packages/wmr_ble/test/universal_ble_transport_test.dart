@@ -32,6 +32,19 @@ const sequence = [
 
 Future<void> pump() => Future<void>.delayed(Duration.zero);
 
+Future<void> pumpUntil(
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 2),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('condition not met within $timeout');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+}
+
 void main() {
   late FakeBleAdapter adapter;
   late StepClock clock;
@@ -734,6 +747,76 @@ void main() {
       expect(t.statusFor(id).phase, BleLinkPhase.ready);
       expect(await t.connectionState(id).first, BleConnectionState.connected);
     });
+
+    test(
+      'a second connect while streams are being enabled joins the attempt',
+      () async {
+        final enableGate = adapter.enableGate = Completer<void>();
+        adapter.enableErrors[wmrBridgeStreamCharUuid] = StateError(
+          'cccd failed',
+        );
+        final expected = throwsA(
+          isA<BleTransportException>().having(
+            (e) => e.phase,
+            'phase',
+            BleLinkPhase.connectFailed,
+          ),
+        );
+        final first = expectLater(t.connect(id), expected);
+        t.subscribe(id, wmrBridgeServiceUuid, wmrBridgeStreamCharUuid);
+        await pumpUntil(() => adapter.calls.contains('enableNotifications'));
+
+        final second = expectLater(t.connect(id), expected);
+        enableGate.complete();
+        adapter.enableGate = null;
+        await Future.wait([first, second]);
+
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(1));
+        expect(
+          adapter.calls.where((c) => c == 'enableNotifications'),
+          hasLength(1),
+        );
+        expect(adapter.calls, contains('disconnect'));
+        expect(t.statusFor(id).phase, BleLinkPhase.connectFailed);
+      },
+    );
+
+    test('connect after disconnect starts a new attempt instead of joining the old', () async {
+      final gate = adapter.connectGate = Completer<void>();
+      final first = t.connect(id);
+      await pumpUntil(() => adapter.calls.contains('connect'));
+      final disconnect = t.disconnect(id);
+      final second = t.connect(id);
+      gate.complete();
+      adapter.connectGate = null;
+      await Future.wait([first, disconnect, second]);
+
+      expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+      expect(adapter.calls.where((c) => c == 'discoverServices'), hasLength(2));
+      expect(t.statusFor(id).phase, BleLinkPhase.ready);
+      expect(await t.connectionState(id).first, BleConnectionState.connected);
+    });
+
+    test(
+      'subscribe stays accepted while a setup is in flight after disconnect',
+      () async {
+        final gate = adapter.mtuGate = Completer<void>();
+        final connect = t.connect(id);
+        await pumpUntil(() => adapter.calls.contains('requestMtu 517'));
+        final disconnect = t.disconnect(id);
+
+        expect(
+          () => t.subscribe(id, wmrBridgeServiceUuid, wmrBridgeStreamCharUuid),
+          returnsNormally,
+        );
+
+        gate.complete();
+        adapter.mtuGate = null;
+        await connect;
+        await disconnect;
+        expect(t.statusFor(id).phase, BleLinkPhase.disconnected);
+      },
+    );
   });
 
   group('notifications', () {

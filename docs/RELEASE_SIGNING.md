@@ -117,7 +117,8 @@ In-app self-updates use two verification steps:
 1. The client downloads `SHA256SUMS` and the release APK over HTTPS. It makes sure that
    the SHA-256 digest of the downloaded file matches the value in `SHA256SUMS`.
    If the digest does not match, the app deletes the file and cancels the install.
-   Document requests time out after 10 s and the APK download after 15 min. On a
+   Document requests time out after 8 s. The APK download allows 30 s for
+   response headers and 30 s of body inactivity, with a 15 min overall cap. On a
    timeout the app aborts the request, deletes any partial file, and reports an
    update failure so the user can retry.
 2. The app passes the verified APK to Android `PackageInstaller`. The operating system

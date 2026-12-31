@@ -132,16 +132,25 @@ class AppReleaseException implements Exception {
 /// to null from [latest], matching the bridge release checker's "no banner
 /// rather than an error" behaviour.
 ///
-/// The built-in HTTP fetcher and downloader each have an overall deadline,
-/// [fetchTimeout] and [downloadTimeout], that covers connecting, waiting for
-/// headers and reading the body. On expiry the client is aborted and
-/// [AppReleaseException] is raised (and, for a download, the partial file is
-/// deleted by [downloadVerified]); [latest] turns that into a null result.
+/// The built-in HTTP fetcher bounds release document and `SHA256SUMS`
+/// requests with [fetchTimeout]. The APK downloader bounds response headers
+/// with [downloadHeaderTimeout], body inactivity with [downloadStallTimeout],
+/// and the whole transfer with [downloadTimeout], so a slow but progressing
+/// download can finish while a stalled header or body is aborted. On expiry
+/// the client is aborted and [AppReleaseException] is raised (and, for a
+/// download, the partial file is deleted by [downloadVerified]); [latest]
+/// turns that into a null result.
 class AppReleaseChecker {
-  /// Deadline for the release document and `SHA256SUMS` requests.
-  static const Duration defaultFetchTimeout = Duration(seconds: 10);
+  /// Overall deadline for the release document and `SHA256SUMS` requests.
+  static const Duration defaultFetchTimeout = Duration(seconds: 8);
 
-  /// Deadline for the APK download.
+  /// Deadline for the APK download to connect and return response headers.
+  static const Duration defaultDownloadHeaderTimeout = Duration(seconds: 30);
+
+  /// Longest silence allowed between APK body chunks before aborting.
+  static const Duration defaultDownloadStallTimeout = Duration(seconds: 30);
+
+  /// Generous overall cap on the APK download, including headers and body.
   ///
   /// The published unified APK is about 430 MB, so slow links still need
   /// several minutes to finish a legitimate download.
@@ -154,13 +163,20 @@ class AppReleaseChecker {
     DateTime Function()? clock,
     Uri? latestReleaseUri,
     Duration fetchTimeout = defaultFetchTimeout,
+    Duration downloadHeaderTimeout = defaultDownloadHeaderTimeout,
+    Duration downloadStallTimeout = defaultDownloadStallTimeout,
     Duration downloadTimeout = defaultDownloadTimeout,
     this.cacheFor = const Duration(hours: 1),
   }) : _fetch = fetch ?? ((uri) => _fetchDocument(uri, timeout: fetchTimeout)),
        _download =
            download ??
-           ((uri, destination) =>
-               _downloadToFile(uri, destination, timeout: downloadTimeout)),
+           ((uri, destination) => _downloadToFile(
+             uri,
+             destination,
+             headerTimeout: downloadHeaderTimeout,
+             stallTimeout: downloadStallTimeout,
+             overallTimeout: downloadTimeout,
+           )),
        _tempDirectory = tempDirectory ?? getTemporaryDirectory,
        _clock = clock ?? DateTime.now,
        _latestReleaseUri = latestReleaseUri ?? Uri.parse(appLatestReleaseUrl);
@@ -302,55 +318,102 @@ class AppReleaseChecker {
   static Future<void> _downloadToFile(
     Uri uri,
     File destination, {
-    required Duration timeout,
+    required Duration headerTimeout,
+    required Duration stallTimeout,
+    required Duration overallTimeout,
   }) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
-    final sink = destination.openWrite();
+    final overallClock = Stopwatch()..start();
+    IOSink? sink;
     StreamSubscription<List<int>>? subscription;
+    var aborted = false;
+    var clientClosed = false;
+    void closeClient() {
+      if (clientClosed) return;
+      clientClosed = true;
+      client.close(force: true);
+    }
+
     try {
-      final download = () async {
+      final headerFuture = () async {
         final request = await client.getUrl(uri);
         request.headers.set(HttpHeaders.userAgentHeader, 'wmr-companion');
-        final response = await request.close();
-        if (response.statusCode != HttpStatus.ok) {
-          throw AppReleaseException(
-            'APK download failed with HTTP ${response.statusCode}',
-          );
-        }
-        final body = Completer<void>();
-        subscription = response.listen(
-          sink.add,
-          onError: (Object error, StackTrace stackTrace) {
-            if (!body.isCompleted) body.completeError(error, stackTrace);
-          },
-          onDone: () {
-            if (!body.isCompleted) body.complete();
-          },
-          cancelOnError: true,
-        );
-        await body.future;
+        return request.close();
       }();
+      final HttpClientResponse response;
+      final headerDeadline = headerTimeout <= overallTimeout
+          ? headerTimeout
+          : overallTimeout;
       try {
-        await download.timeout(
-          timeout,
+        response = await headerFuture.timeout(
+          headerDeadline,
           onTimeout: () {
-            // Abort the request; a stalled read must not keep the UI busy.
-            client.close(force: true);
+            closeClient();
             throw const AppReleaseException(
-              'Timed out downloading the update.',
+              'Timed out waiting for the update download to start.',
             );
           },
         );
-      } finally {
-        // Stop any late chunks before [downloadVerified] deletes the partial
-        // file.
-        await subscription?.cancel();
-        subscription = null;
-        await sink.close();
+      } on TimeoutException {
+        closeClient();
+        throw const AppReleaseException(
+          'Timed out waiting for the update download to start.',
+        );
       }
+      if (response.statusCode != HttpStatus.ok) {
+        throw AppReleaseException(
+          'APK download failed with HTTP ${response.statusCode}',
+        );
+      }
+      sink = destination.openWrite();
+      final body = Completer<void>();
+      subscription = response
+          .timeout(stallTimeout)
+          .listen(
+            (chunk) {
+              if (!aborted) sink?.add(chunk);
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (aborted || body.isCompleted) return;
+              aborted = true;
+              if (error is TimeoutException) closeClient();
+              body.completeError(
+                error is TimeoutException
+                    ? const AppReleaseException(
+                        'Timed out receiving the update download.',
+                      )
+                    : error,
+                stackTrace,
+              );
+            },
+            onDone: () {
+              if (!aborted && !body.isCompleted) body.complete();
+            },
+            cancelOnError: true,
+          );
+      final remaining = overallTimeout - overallClock.elapsed;
+      if (remaining <= Duration.zero) {
+        closeClient();
+        throw const AppReleaseException('Timed out downloading the update.');
+      }
+      await body.future.timeout(
+        remaining,
+        onTimeout: () {
+          aborted = true;
+          closeClient();
+          throw const AppReleaseException('Timed out downloading the update.');
+        },
+      );
     } finally {
-      client.close(force: true);
+      // Stop any late chunks before [downloadVerified] deletes the partial
+      // file, and always release the connection.
+      aborted = true;
+      await subscription?.cancel();
+      subscription = null;
+      await sink?.close();
+      sink = null;
+      closeClient();
     }
   }
 }

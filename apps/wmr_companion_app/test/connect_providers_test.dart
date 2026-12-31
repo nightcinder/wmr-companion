@@ -1682,7 +1682,9 @@ void main() {
             AppReleaseChecker(
               tempDirectory: () async => temp,
               fetchTimeout: const Duration(seconds: 1),
-              downloadTimeout: const Duration(milliseconds: 150),
+              downloadHeaderTimeout: const Duration(seconds: 1),
+              downloadStallTimeout: const Duration(milliseconds: 150),
+              downloadTimeout: const Duration(seconds: 2),
             ),
           ),
           appInstallerProvider.overrideWithValue(installer),

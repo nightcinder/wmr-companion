@@ -139,6 +139,7 @@ void main() {
     final r = await client.read(0);
     expect(r.failure, ConfigReadFailure.inconsistent);
     expect(r.blob, isNull);
+    expect(transport.reads, hasLength(1));
   });
 
   test('a huge first-window total is rejected without allocating', () async {
@@ -152,6 +153,7 @@ void main() {
     final r = await client.read(0);
     expect(r.failure, ConfigReadFailure.inconsistent);
     expect(r.blob, isNull);
+    expect(transport.reads, hasLength(1));
   });
 
   test('rejects a READY first window with zero total length', () async {

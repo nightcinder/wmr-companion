@@ -204,9 +204,15 @@ class UniversalBleTransport
   final Map<String, _Session> _sessions = {};
   final Map<String, BleLinkStatus> _deviceStatuses = {};
 
+  /// Devices with a connect request queued or in progress, as a marker for
+  /// [subscribe]. Kept apart from the in-flight future so invalidating a
+  /// teardown-doomed attempt does not make subscribe start throwing before
+  /// setup settles.
+  final Map<String, Object> _connecting = {};
+
   /// In-flight connect per device. A concurrent connect to the same device
   /// shares this future instead of queueing a second setup.
-  final Map<String, Future<void>> _connecting = {};
+  final Map<String, Future<void>> _inFlightConnects = {};
   _Session? _settingUp;
   final Map<String, BleConnectionState> _states = {};
   final Map<String, StreamController<BleConnectionState>> _stateCtls = {};
@@ -276,6 +282,7 @@ class UniversalBleTransport
     for (final deviceId in {
       ..._sessions.keys,
       ..._connecting.keys,
+      ..._inFlightConnects.keys,
       if (setup != null) setup.deviceId,
     }) {
       _forgetInFlight(deviceId);
@@ -707,42 +714,53 @@ class UniversalBleTransport
 
   @override
   Future<void> connect(String deviceId) {
-    if (_sessions[deviceId]?.ready == true) {
-      return Future.value();
-    }
-    if (_connecting[deviceId] != null) {
+    // Check the in-flight attempt before a ready session: ready is set before
+    // the wanted streams are enabled, so setup can still fail and tear the
+    // session down after that point. A concurrent caller must observe the
+    // attempt's outcome rather than report success early.
+    if (_inFlightConnects[deviceId] != null) {
       // Let availability events already emitted on the adapter stream be
       // applied before deciding whether to join the attempt. A radio cycle
-      // drops that attempt from [_connecting]; joining the doomed future
+      // drops that attempt from [_inFlightConnects]; joining the doomed future
       // would report the old cycle's Bluetooth-off failure to this caller.
       return _joinOrStartConnect(deviceId);
+    }
+    if (_sessions[deviceId]?.ready == true) {
+      return Future.value();
     }
     return _startConnect(deviceId);
   }
 
   Future<void> _joinOrStartConnect(String deviceId) async {
     await Future<void>.value();
-    if (_sessions[deviceId]?.ready == true) return;
-    final inFlight = _connecting[deviceId];
+    final inFlight = _inFlightConnects[deviceId];
     if (inFlight != null) return inFlight;
+    if (_sessions[deviceId]?.ready == true) return;
     return _startConnect(deviceId);
   }
 
   Future<void> _startConnect(String deviceId) {
+    final dial = Object();
+    _connecting[deviceId] = dial;
     late final Future<void> attempt;
     attempt = _serial(() => _setup(deviceId)).whenComplete(() {
-      if (identical(_connecting[deviceId], attempt)) {
+      if (identical(_connecting[deviceId], dial)) {
+        _connecting.remove(deviceId);
+      }
+      if (identical(_inFlightConnects[deviceId], attempt)) {
         _forgetInFlight(deviceId);
       }
     });
-    _connecting[deviceId] = attempt;
+    _inFlightConnects[deviceId] = attempt;
     return attempt;
   }
 
   /// Stops new callers from joining an attempt whose link is being torn down.
-  /// Callers that already hold its future still receive its result.
+  /// Callers that already hold its future still receive its result. The
+  /// [_connecting] marker stays until setup settles so subscribe behavior
+  /// during setup matches the baseline.
   void _forgetInFlight(String deviceId) {
-    unawaited(_connecting.remove(deviceId));
+    unawaited(_inFlightConnects.remove(deviceId));
   }
 
   void _checkSetup(_Session session) {

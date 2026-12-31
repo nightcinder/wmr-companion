@@ -34,7 +34,7 @@ Android needs the one-time **Install unknown apps** permission before the first 
 
 The VITURE Pro Neckband has no D-pad. Use the Volume buttons to move focus, hold Volume Down to select, and hold Volume Up to go back. You can also turn on headgaze with `Settings + Power` and point at the control. The Neckband Remote application also works.
 
-The client downloads `SHA256SUMS` and the APK to temporary storage. It makes sure that the file digest matches the checksum file. Android then makes sure that the release signing certificate matches the installed application. The release key is shared across release builds, so updates install in place. A phone with a debug build from before 0.3.3 or a locally signed build must be uninstalled once first. A stalled check or download is aborted when its timeout expires, and any partial file is deleted so the update can be retried. See [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md).
+The client downloads `SHA256SUMS` and the APK to temporary storage. It makes sure that the file digest matches the checksum file. Android then makes sure that the release signing certificate matches the installed application. The release key is shared across release builds, so updates install in place. A phone with a debug build from before 0.3.3 or a locally signed build must be uninstalled once first. A stalled check or download is aborted on its deadline (documents after 8 s; APK headers or body after 30 s of inactivity, capped at 15 min overall), and any partial file is deleted so the update can be retried. See [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md).
 
 ## Bridge updates
 

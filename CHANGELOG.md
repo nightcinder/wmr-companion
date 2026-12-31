@@ -15,7 +15,11 @@ keeps its own changelog. This file records the release as a whole.
   window shape. Host-tested Dart; Swift tests not run here.
 - `wmr_ble`: concurrent `connect` calls for one device coalesce onto a single
   in-flight setup, and a queued duplicate setup never replaces or disconnects
-  an already-ready session.
+  an already-ready session. The in-flight attempt is checked before the ready
+  session so a caller during stream setup observes the attempt's outcome.
+  Disconnect, link loss and radio off stop new callers from joining a doomed
+  attempt, while a separate marker keeps `subscribe` behaviour during setup
+  unchanged.
 - `wmr_core`: add a standalone pure-Dart PSVR2 protocol parser
   (`packages/wmr_core/lib/protocol/psvr2.dart`) for 79-byte `0x31` frames and
   Feature `0x05` calibration: CRC-32 checks, two-part calibration assembly in
@@ -52,12 +56,14 @@ keeps its own changelog. This file records the release as a whole.
 - `DroidDeckXrSink` and `DroidDeckOutput` enforce strictly increasing
   per-hand `sampleTimeNs` across FF14 batches, idle hands, 250 ms staleness
   clamping, transport clock switches, and stream restarts (ONY-1854).
-- App updater: update checks and APK downloads now have overall deadlines
-  (10 s for release/checksum documents, 15 min for the APK) that cover
-  connecting, response headers and body reads. On expiry the HTTP client is
-  aborted, the download fails with `AppReleaseException`, any partial APK is
-  deleted, and the controller leaves its busy state so the update can be
-  retried (#429). Host-tested only; no device install run.
+- App updater: update checks and APK downloads are now bounded. Release and
+  checksum documents have an 8 s overall deadline. The APK download has a 30 s
+  deadline for response headers, a 30 s body stall timeout between chunks, and
+  a 15 min overall cap, so a slow but progressing download can finish while a
+  stalled one is aborted. On expiry the HTTP client is aborted, the download
+  fails with `AppReleaseException`, any partial APK is deleted, and the
+  controller leaves its busy state so the update can be retried (#429).
+  Host-tested only; no device install run.
 
 ## 0.3.27+35
 
