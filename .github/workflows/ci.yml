@@ -705,13 +705,17 @@ jobs:
           fetch-depth: 0
 
       - name: Generate the release body
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          previous="$(python3 tool/release_baseline.py "$GITHUB_REF_NAME")"
           version="${GITHUB_REF_NAME#v}"
           version="${version%-dryrun}"
           python3 tool/release_notes.py \
             --tag "$GITHUB_REF_NAME" \
             --release-tag "v${version}" \
+            --previous-tag "$previous" \
             --version "$version" \
             --asset "wmr-companion-${version}-unified-arm64-v8a.apk" \
             --asset SHA256SUMS \
@@ -778,6 +782,7 @@ jobs:
       # Everything below publishes. The gate fails the job on a new
       # high-severity finding, so nothing of a stopped release goes out.
       - name: MobSF gate
+        id: gate
         uses: ./.github/actions/mobsf-gate
         with:
           apk: apps/wmr_companion_app/build/app/outputs/flutter-apk/app-arm64-v8a-unified-release.apk
@@ -786,13 +791,17 @@ jobs:
           report-name: mobsf-${{ github.ref_name }}
 
       # The body comes from first-parent history: one bullet per pull request
-      # merged since the previous tag, plus the assets this tag publishes. A
-      # re-run refreshes it instead of leaving stale notes.
+      # merged since the last published release, plus the assets this tag
+      # publishes. A tag the gate stopped published nothing, so its changes
+      # belong in these notes. A re-run refreshes them.
       - name: Generate the release body
+        env:
+          PREVIOUS_TAG: ${{ steps.gate.outputs.baseline-tag }}
         run: |
           set -euo pipefail
           python3 tool/release_notes.py \
             --tag "$VERSION" \
+            --previous-tag "$PREVIOUS_TAG" \
             --asset "wmr-companion-${VERSION#v}-unified-arm64-v8a.apk" \
             --asset SHA256SUMS \
             --output "$RUNNER_TEMP/release-notes.md"

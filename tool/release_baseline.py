@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Print the tag of the last published release before a ref.
 
-The release gate compares a new APK with this one. A tag whose release was
+The release gate compares a new APK with this one, and the release notes start
+there. A tag whose release was
 stopped has no APK on GitHub, so it is passed over: taking it as the baseline
 would leave nothing to compare with. Only stable ``vX.Y.Z`` tags reachable from
 the ref count, as in ``release_notes.previous_tag``.

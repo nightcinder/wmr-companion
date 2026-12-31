@@ -246,17 +246,25 @@ def _summary(line: str) -> None:
             handle.write(line + "\n")
 
 
-def high_findings(report: dict) -> set[str]:
+def high_findings(report: dict, libs: list[NativeLib]) -> set[str]:
     """One stable line for each high-severity finding in a MobSF report.
 
     A report that lacks an analysis is refused: read as "no findings" it would
-    pass a new APK, or make every finding look new in the old one.
+    pass a new APK, or make every finding look new in the old one. That includes
+    a binary analysis without one of the APK's ``libs``: MobSF leaves out a
+    library it could not parse, and stops the list at one that raises.
     """
     high = (report.get("appsec") or {}).get("high")
     code = (report.get("code_analysis") or {}).get("findings")
     binaries = report.get("binary_analysis")
     if not isinstance(high, list) or not code or not binaries:
         raise RuntimeError("the report lacks appsec, code or binary analysis")
+    missing = {lib.path for lib in libs} - {binary["name"] for binary in binaries}
+    if missing:
+        raise RuntimeError(
+            f"MobSF did not analyse {len(missing)} libraries: "
+            f"{', '.join(sorted(missing))}"
+        )
     found = {f"{item['section']}: {item['title']}" for item in high}
     for binary in binaries:
         for check, result in binary.items():
@@ -277,11 +285,11 @@ def render_findings(
     return "\n".join(lines) + "\n"
 
 
-def scan_apk(client: MobSF, apk: Path) -> set[str]:
+def scan_apk(client: MobSF, apk: Path, libs: list[NativeLib]) -> set[str]:
     checksum = client.upload(apk)
     print(f"{apk.name}: uploaded as {checksum}")
     client.scan(checksum)
-    return high_findings(json.loads(client.report_json(checksum)))
+    return high_findings(json.loads(client.report_json(checksum)), libs)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -327,8 +335,8 @@ def main(argv: list[str] | None = None) -> int:
 
     client = MobSF(args.url, args.api_key)
     try:
-        previous = scan_apk(client, args.baseline_apk)
-        current = scan_apk(client, args.apk)
+        previous = scan_apk(client, args.baseline_apk, before)
+        current = scan_apk(client, args.apk, after)
     except (RuntimeError, ValueError, KeyError, AttributeError, TypeError) as error:
         print(f"error: MobSF scan failed: {error}", file=sys.stderr)
         return 1

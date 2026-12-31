@@ -229,6 +229,12 @@ class GateTest(unittest.TestCase):
             self.assertEqual(self.run_gate(report(), broken)[0], 1, key)
             self.assertEqual(self.run_gate(broken, report())[0], 1, key)
 
+    def test_a_library_mobsf_did_not_analyse_stops(self) -> None:
+        partial = report(no_canary=["lib/arm64-v8a/libother.so"])
+        del partial["binary_analysis"][0]  # libapp.so, which both APKs carry
+        self.assertEqual(self.run_gate(report(), partial)[0], 1)
+        self.assertEqual(self.run_gate(partial, report())[0], 1)
+
     def test_a_mobsf_failure_stops(self) -> None:
         down = RuntimeError("curl exited 56")
         self.assertEqual(self.run_gate(report(), down)[0], 1)

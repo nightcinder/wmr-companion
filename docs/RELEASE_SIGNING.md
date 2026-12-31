@@ -193,6 +193,7 @@ Repository secrets (`Settings → Secrets and variables → Actions`):
 | `WMR_RELEASE_KEYSTORE_BASE64` | `base64 -w0 apps/wmr_companion_app/android/wmr-release.keystore` |
 | `WMR_RELEASE_STORE_PASSWORD` | keystore store password |
 | `WMR_RELEASE_KEY_PASSWORD` | key password from Paperclip `wmr-companion/release-key-password` |
+| `VITURE_SDK_DEPLOY_KEY` | private half of the read-only deploy key of `nightcinder/viture-sdk` ([VITURE_SDK.md](VITURE_SDK.md)) |
 
 The alias is fixed to `wmr-companion` in the workflow. `key.properties` wins
 over the environment, so a tag build never picks up a local key.properties from
