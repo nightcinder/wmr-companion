@@ -50,9 +50,11 @@ runs:
         ANDROID_NDK_VERSION: 28.2.13676358
         ANDROID_CMAKE_VERSION: 3.22.1
       run: |
-        # Not `pipefail`: `yes` exits with SIGPIPE once sdkmanager stops
-        # reading its licence prompts, which is not a failure here.
+        # Not `pipefail` (`shell: bash` turns it on): `yes` exits with SIGPIPE
+        # once sdkmanager stops reading its licence prompts, which is not a
+        # failure here.
         set -eu
+        set +o pipefail
         ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
         cmake="$ANDROID_HOME/cmake/$ANDROID_CMAKE_VERSION"
         sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
