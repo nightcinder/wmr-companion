@@ -141,7 +141,7 @@ public final class WMRCompanionClient: @unchecked Sendable {
             group.addTask {
                 let remaining = deadline.timeIntervalSinceNow
                 if remaining > 0 {
-                    try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                    try await Task.sleep(nanoseconds: UInt64(min(remaining, 86_400) * 1_000_000_000))
                 }
                 throw ConfigDecodeError.jsonParseError("Timeout waiting for controller calibration")
             }
