@@ -767,44 +767,13 @@ jobs:
           key-password: ${{ secrets.WMR_RELEASE_KEY_PASSWORD }}
           github-token: ${{ github.token }}
 
-      - name: Verify every APK is signed with the project key
-        working-directory: apps/wmr_companion_app
+      # The build action has already checked the signature.
+      - name: Name the release asset
         run: |
           set -euo pipefail
-          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
-          if [ ! -x "$apksigner" ]; then
-            echo "::error::apksigner not found under $ANDROID_HOME/build-tools"
-            exit 1
-          fi
-          out="$RUNNER_TEMP/release-assets"
-          mkdir -p "$out"
-          shopt -s nullglob
-          apks=(build/app/outputs/flutter-apk/app-*-unified-release.apk)
-          if [ "${#apks[@]}" -eq 0 ]; then
-            echo "::error::--split-per-abi produced no app-*-unified-release.apk"
-            exit 1
-          fi
-          for apk in "${apks[@]}"; do
-            certs="$("$apksigner" verify --print-certs "$apk")"
-            echo "$certs"
-            if grep -q 'CN=Android Debug' <<<"$certs"; then
-              echo "::error::$apk is signed with the Android debug key"
-              exit 1
-            fi
-            if ! grep -q 'CN=WMR Companion' <<<"$certs"; then
-              echo "::error::$apk has no CN=WMR Companion signer"
-              exit 1
-            fi
-            if ! grep -qi 'bdaa32b51ad3afd267d0f80f28a473b85319f8c37e26289cf1dc1ff7cfaae256' <<<"$certs"; then
-              echo "::error::$apk certificate SHA-256 does not match the documented key"
-              exit 1
-            fi
-            name="${apk##*/}"
-            abi="${name#app-}"
-            abi="${abi%-unified-release.apk}"
-            cp "$apk" "$out/wmr-companion-${VERSION#v}-unified-$abi.apk"
-          done
-          ls -l "$out"
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          cp apps/wmr_companion_app/build/app/outputs/flutter-apk/app-arm64-v8a-unified-release.apk \
+            "$RUNNER_TEMP/release-assets/wmr-companion-${VERSION#v}-unified-arm64-v8a.apk"
 
       # Everything below publishes. The gate fails the job on a new
       # high-severity finding, so nothing of a stopped release goes out.

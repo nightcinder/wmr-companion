@@ -198,6 +198,32 @@ runs:
           || { echo "::error::the libglasses.so in the APK is not the pinned 2.4.1 build"; exit 1; }
         echo "libglasses.so in the APK matches the pinned 2.4.1 build."
 
+    - name: Verify the APK is signed with the project key
+      shell: bash
+      working-directory: apps/wmr_companion_app
+      run: |
+        set -euo pipefail
+        apk=build/app/outputs/flutter-apk/app-arm64-v8a-unified-release.apk
+        apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+        if [ ! -x "$apksigner" ]; then
+          echo "::error::apksigner not found under $ANDROID_HOME/build-tools"
+          exit 1
+        fi
+        certs="$("$apksigner" verify --print-certs "$apk")"
+        echo "$certs"
+        if grep -q 'CN=Android Debug' <<<"$certs"; then
+          echo "::error::$apk is signed with the Android debug key"
+          exit 1
+        fi
+        if ! grep -q 'CN=WMR Companion' <<<"$certs"; then
+          echo "::error::$apk has no CN=WMR Companion signer"
+          exit 1
+        fi
+        if ! grep -qi 'bdaa32b51ad3afd267d0f80f28a473b85319f8c37e26289cf1dc1ff7cfaae256' <<<"$certs"; then
+          echo "::error::$apk certificate SHA-256 does not match the documented key"
+          exit 1
+        fi
+
     - name: Remove the keystore and the staged VITURE SDK
       if: ${{ always() }}
       shell: bash
