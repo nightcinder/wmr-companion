@@ -40,6 +40,12 @@ from pathlib import Path
 DEFAULT_URL = "http://127.0.0.1:8000"
 INVENTORY_SCHEMA = 1
 CHUNK = 1024 * 1024
+# Scan log statuses of MobSF 4.7.2 (StaticAnalyzer/views/android/converter.py).
+JADX_FAILURES = (
+    "Decompiling with JADX failed",
+    "Decompiling with JADX timed out",
+    "Some DEX files failed to decompile",
+)
 
 
 @dataclass(frozen=True)
@@ -259,6 +265,14 @@ def high_findings(report: dict, libs: list[NativeLib]) -> set[str]:
     binaries = report.get("binary_analysis")
     if not isinstance(high, list) or not code or not binaries:
         raise RuntimeError("the report lacks appsec, code or binary analysis")
+    logs = report.get("logs")
+    if not logs:
+        raise RuntimeError("the report lacks its scan log")
+    for entry in logs:
+        # A decompile that timed out or failed still returns a normal report,
+        # with code findings for whatever Java it had written by then.
+        if entry["status"].startswith(JADX_FAILURES):
+            raise RuntimeError(entry["status"])
     missing = {lib.path for lib in libs} - {binary["name"] for binary in binaries}
     if missing:
         raise RuntimeError(

@@ -135,6 +135,7 @@ def report(high: list[tuple[str, str]] = (), no_canary: list[str] = ()) -> dict:
             ]
         },
         "code_analysis": {"findings": {"android_logging": {}}},
+        "logs": [{"status": "Decompiling APK to Java with JADX"}],
         "binary_analysis": [
             {
                 "name": "lib/arm64-v8a/libapp.so",
@@ -223,7 +224,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.run_gate(report([OLD]), report())[0], 0)
 
     def test_an_incomplete_report_on_either_side_stops(self) -> None:
-        for key in ("appsec", "code_analysis", "binary_analysis"):
+        for key in ("appsec", "code_analysis", "binary_analysis", "logs"):
             broken = report()
             del broken[key]
             self.assertEqual(self.run_gate(report(), broken)[0], 1, key)
@@ -234,6 +235,17 @@ class GateTest(unittest.TestCase):
         del partial["binary_analysis"][0]  # libapp.so, which both APKs carry
         self.assertEqual(self.run_gate(report(), partial)[0], 1)
         self.assertEqual(self.run_gate(partial, report())[0], 1)
+
+    def test_a_partial_decompile_stops(self) -> None:
+        for status in (
+            "Decompiling with JADX timed out",
+            "Decompiling with JADX failed for classes3.dex",
+            "Some DEX files failed to decompile",
+        ):
+            partial = report()
+            partial["logs"].append({"status": status})
+            self.assertEqual(self.run_gate(report(), partial)[0], 1, status)
+            self.assertEqual(self.run_gate(partial, report())[0], 1, status)
 
     def test_a_mobsf_failure_stops(self) -> None:
         down = RuntimeError("curl exited 56")
