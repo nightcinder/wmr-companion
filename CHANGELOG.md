@@ -52,6 +52,12 @@ keeps its own changelog. This file records the release as a whole.
 - `DroidDeckXrSink` and `DroidDeckOutput` enforce strictly increasing
   per-hand `sampleTimeNs` across FF14 batches, idle hands, 250 ms staleness
   clamping, transport clock switches, and stream restarts (ONY-1854).
+- App updater: update checks and APK downloads now have overall deadlines
+  (10 s for release/checksum documents, 15 min for the APK) that cover
+  connecting, response headers and body reads. On expiry the HTTP client is
+  aborted, the download fails with `AppReleaseException`, any partial APK is
+  deleted, and the controller leaves its busy state so the update can be
+  retried (#429). Host-tested only; no device install run.
 
 ## 0.3.27+35
 

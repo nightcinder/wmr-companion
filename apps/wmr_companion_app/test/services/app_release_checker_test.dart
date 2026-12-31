@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wmr_companion_app/services/app_release_checker.dart';
 
+import 'stalled_http_server.dart';
+
 const _apkName = 'wmr-companion-0.3.25-unified-arm64-v8a.apk';
 const _tag = 'v0.3.25';
 const _apkUrl =
@@ -32,6 +34,20 @@ String _releaseDocument({
       if (sums) {'name': 'SHA256SUMS', 'browser_download_url': _sumsUrl},
     ],
   });
+}
+
+Directory _updateDirectory(Directory temp) =>
+    Directory('${temp.path}/wmr-companion-update');
+
+AppRelease _localRelease(StalledHttpServer server) {
+  final template = AppRelease.parse(_releaseDocument())!;
+  return AppRelease(
+    version: template.version,
+    tagName: template.tagName,
+    apkName: template.apkName,
+    apkUrl: server.uri('/apk'),
+    checksumUrl: server.uri('/SHA256SUMS'),
+  );
 }
 
 void main() {
@@ -164,6 +180,43 @@ void main() {
 
       expect(await checker().latest(), isNull);
     });
+
+    test('reads the release over HTTP from the configured endpoint', () async {
+      final server = await StalledHttpServer.start((request, release) async {
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..write(_releaseDocument());
+        await request.response.close();
+      });
+      final subject = AppReleaseChecker(
+        latestReleaseUri: server.uri('/releases/latest'),
+        tempDirectory: () async => temp,
+      );
+
+      final release = await subject.latest();
+
+      expect(release?.tagName, _tag);
+    });
+
+    test('returns null within the fetch timeout when headers stall', () async {
+      final server = await StalledHttpServer.start((request, release) async {
+        await release;
+      });
+      final subject = AppReleaseChecker(
+        latestReleaseUri: server.uri('/releases/latest'),
+        fetchTimeout: const Duration(milliseconds: 150),
+        tempDirectory: () async => temp,
+      );
+
+      final stopwatch = Stopwatch()..start();
+      final release = await subject.latest().timeout(
+        const Duration(seconds: 2),
+      );
+      stopwatch.stop();
+
+      expect(release, isNull);
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+    });
   });
 
   group('AppReleaseChecker.downloadVerified', () {
@@ -212,6 +265,137 @@ void main() {
         checker().downloadVerified(release),
         throwsA(isA<AppReleaseException>()),
       );
+    });
+
+    test('downloads and verifies a complete APK from HTTP', () async {
+      final server = await StalledHttpServer.start((request, release) async {
+        if (request.uri.path == '/apk') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..contentLength = _apkBytes.length
+            ..add(_apkBytes);
+        } else if (request.uri.path == '/SHA256SUMS') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..write('$_apkDigest  *$_apkName\n');
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+      final release = _localRelease(server);
+      final subject = AppReleaseChecker(tempDirectory: () async => temp);
+      String? installed;
+
+      final file = await subject
+          .downloadAndInstall(release, (path) async => installed = path)
+          .timeout(const Duration(seconds: 2));
+
+      expect(await file.readAsBytes(), _apkBytes);
+      expect(installed, file.path);
+    });
+
+    test('deletes the partial APK when headers stall', () async {
+      final server = await StalledHttpServer.start((request, release) async {
+        await release;
+      });
+      final subject = AppReleaseChecker(
+        tempDirectory: () async => temp,
+        fetchTimeout: const Duration(seconds: 1),
+        downloadTimeout: const Duration(milliseconds: 150),
+      );
+      var installs = 0;
+
+      final stopwatch = Stopwatch()..start();
+      await expectLater(
+        subject.downloadAndInstall(
+          _localRelease(server),
+          (path) async => installs++,
+        ),
+        throwsA(
+          isA<AppReleaseException>().having(
+            (error) => error.message,
+            'message',
+            contains('Timed out'),
+          ),
+        ),
+      ).timeout(const Duration(seconds: 2));
+      stopwatch.stop();
+
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(installs, 0);
+      expect(await _updateDirectory(temp).list().toList(), isEmpty);
+    });
+
+    test('deletes the partial APK when the body stalls', () async {
+      final server = await StalledHttpServer.start((request, release) async {
+        if (request.uri.path == '/apk') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..contentLength = _apkBytes.length
+            ..add(_apkBytes.sublist(0, 1024));
+          await request.response.flush();
+        }
+        await release;
+      });
+      final subject = AppReleaseChecker(
+        tempDirectory: () async => temp,
+        fetchTimeout: const Duration(seconds: 1),
+        downloadTimeout: const Duration(milliseconds: 150),
+      );
+      var installs = 0;
+
+      final stopwatch = Stopwatch()..start();
+      await expectLater(
+        subject.downloadAndInstall(
+          _localRelease(server),
+          (path) async => installs++,
+        ),
+        throwsA(
+          isA<AppReleaseException>().having(
+            (error) => error.message,
+            'message',
+            contains('Timed out'),
+          ),
+        ),
+      ).timeout(const Duration(seconds: 2));
+      stopwatch.stop();
+
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(installs, 0);
+      expect(await _updateDirectory(temp).list().toList(), isEmpty);
+    });
+
+    test('deletes the APK when the checksum fetch times out', () async {
+      final server = await StalledHttpServer.start((request, release) async {
+        if (request.uri.path == '/apk') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..contentLength = _apkBytes.length
+            ..add(_apkBytes);
+          await request.response.close();
+          return;
+        }
+        await release;
+      });
+      final subject = AppReleaseChecker(
+        tempDirectory: () async => temp,
+        fetchTimeout: const Duration(milliseconds: 150),
+        downloadTimeout: const Duration(seconds: 1),
+      );
+
+      await expectLater(
+        subject.downloadAndInstall(_localRelease(server), (path) async {}),
+        throwsA(
+          isA<AppReleaseException>().having(
+            (error) => error.message,
+            'message',
+            contains('Timed out'),
+          ),
+        ),
+      ).timeout(const Duration(seconds: 2));
+
+      expect(await _updateDirectory(temp).list().toList(), isEmpty);
     });
   });
 

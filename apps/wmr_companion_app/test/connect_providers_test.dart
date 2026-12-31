@@ -22,6 +22,7 @@ import 'package:wmr_core/protocol/gatt.dart';
 import 'package:wmr_ws/wmr_ws.dart';
 
 import 'services/memory_secure_token_backend.dart';
+import 'services/stalled_http_server.dart';
 import 'ui/memory_known_bridge_store.dart';
 import 'ui/raw_mode_notifier.dart';
 
@@ -43,6 +44,13 @@ Future<void> _waitFor(
 /// the platform's interface list.
 LanInterfaceLister _interfaceLister(List<NetworkInterface> interfaces) =>
     ({bool includeLoopback = false}) async => interfaces;
+
+/// Lets loopback HTTP reach a real server instead of flutter_test's 400 mock.
+void _allowRealHttp() {
+  final previous = HttpOverrides.current;
+  HttpOverrides.global = null;
+  addTearDown(() => HttpOverrides.global = previous);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1578,6 +1586,131 @@ void main() {
       expect(state.phase, AppUpdatePhase.failed);
       expect(state.message, contains('SHA-256'));
       expect(installer.installed, isEmpty);
+    });
+
+    test('a manual check that times out fails and can be retried', () async {
+      _allowRealHttp();
+      var requests = 0;
+      final server = await StalledHttpServer.start((request, release) async {
+        requests++;
+        if (requests == 1) {
+          await release;
+          return;
+        }
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..write(releaseDocument());
+        await request.response.close();
+      });
+      final checker = AppReleaseChecker(
+        latestReleaseUri: server.uri('/releases/latest'),
+        fetchTimeout: const Duration(milliseconds: 150),
+        tempDirectory: () async => temp,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          appVersionProvider.overrideWith((ref) async => '0.3.25+30'),
+          appReleaseCheckerProvider.overrideWith((ref) => checker),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appUpdateProvider.notifier);
+
+      final stopwatch = Stopwatch()..start();
+      await controller.check().timeout(const Duration(seconds: 2));
+      stopwatch.stop();
+
+      var state = container.read(appUpdateProvider);
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(state.phase, AppUpdatePhase.failed);
+      expect(state.message, contains('GitHub'));
+      expect(state.busy, isFalse);
+
+      await controller.check().timeout(const Duration(seconds: 2));
+      state = container.read(appUpdateProvider);
+      expect(state.phase, AppUpdatePhase.available);
+      expect(state.release?.version.toString(), '0.3.26');
+    });
+
+    test('an APK download timeout clears busy, deletes the partial file and '
+        'can be retried', () async {
+      _allowRealHttp();
+      var apkAttempts = 0;
+      final server = await StalledHttpServer.start((request, release) async {
+        if (request.uri.path == '/apk') {
+          apkAttempts++;
+          if (apkAttempts == 1) {
+            request.response
+              ..statusCode = HttpStatus.ok
+              ..contentLength = apkBytes.length
+              ..add(apkBytes.sublist(0, 256));
+            await request.response.flush();
+            await release;
+            return;
+          }
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..contentLength = apkBytes.length
+            ..add(apkBytes);
+          await request.response.close();
+          return;
+        }
+        if (request.uri.path == '/SHA256SUMS') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..write('${sha256.convert(apkBytes)}  $apkName\n');
+          await request.response.close();
+          return;
+        }
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+      });
+      final template = AppRelease.parse(releaseDocument())!;
+      final release = AppRelease(
+        version: template.version,
+        tagName: template.tagName,
+        apkName: template.apkName,
+        apkUrl: server.uri('/apk'),
+        checksumUrl: server.uri('/SHA256SUMS'),
+      );
+      installer = _FakeAppInstaller()..allowed = true;
+      final container = ProviderContainer(
+        overrides: [
+          appVersionProvider.overrideWith((ref) async => '0.3.25+30'),
+          latestAppReleaseProvider.overrideWith((ref) async => release),
+          appReleaseCheckerProvider.overrideWithValue(
+            AppReleaseChecker(
+              tempDirectory: () async => temp,
+              fetchTimeout: const Duration(seconds: 1),
+              downloadTimeout: const Duration(milliseconds: 150),
+            ),
+          ),
+          appInstallerProvider.overrideWithValue(installer),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appUpdateProvider.notifier);
+
+      await controller.installLatest().timeout(const Duration(seconds: 3));
+
+      var state = container.read(appUpdateProvider);
+      expect(state.phase, AppUpdatePhase.failed);
+      expect(state.message, contains('Timed out'));
+      expect(state.busy, isFalse);
+      expect(state.release?.apkName, apkName);
+      expect(installer.installed, isEmpty);
+      expect(
+        await Directory('${temp.path}/wmr-companion-update').list().toList(),
+        isEmpty,
+      );
+
+      await controller.installLatest().timeout(const Duration(seconds: 3));
+
+      state = container.read(appUpdateProvider);
+      expect(state.phase, AppUpdatePhase.installed);
+      expect(apkAttempts, 2);
+      expect(installer.installed, hasLength(1));
+      expect(await File(installer.installed.single).readAsBytes(), apkBytes);
     });
   });
 
