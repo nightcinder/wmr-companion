@@ -2,7 +2,8 @@
 """Tests for tool/mobsf_scan.py; no network and no MobSF are needed.
 
 Synthetic APKs are built as plain zip archives with the ``lib/<abi>/*.so``
-layout Android uses, so the inventory and diff logic run without an SDK.
+layout Android uses, and MobSF is faked with reports in the shape MobSF 4.7.2
+returns, so the diff and the gate run without an SDK.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mobsf_scan  # noqa: E402
@@ -76,29 +78,6 @@ class ReadNativeLibsTest(unittest.TestCase):
         )
 
 
-class InventoryRoundTripTest(unittest.TestCase):
-    def test_write_then_load(self) -> None:
-        libs = [
-            mobsf_scan.NativeLib("lib/arm64-v8a/liba.so", "arm64-v8a", 3, "a" * 64),
-            mobsf_scan.NativeLib("lib/arm64-v8a/libb.so", "arm64-v8a", 4, "b" * 64),
-        ]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "native-libs.json"
-            mobsf_scan.write_inventory(libs, path)
-            payload = json.loads(path.read_text())
-            loaded = mobsf_scan.load_inventory(path)
-
-        self.assertEqual(payload["schema"], mobsf_scan.INVENTORY_SCHEMA)
-        self.assertEqual(loaded, libs)
-
-    def test_unknown_schema_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "native-libs.json"
-            path.write_text(json.dumps({"schema": 99, "libraries": []}))
-            with self.assertRaises(SystemExit):
-                mobsf_scan.load_inventory(path)
-
-
 class DiffTest(unittest.TestCase):
     base = [
         mobsf_scan.NativeLib("lib/arm64-v8a/keep.so", "arm64-v8a", 1, "1" * 64),
@@ -121,35 +100,10 @@ class DiffTest(unittest.TestCase):
         self.assertEqual(old.sha256, "3" * 64)
         self.assertEqual(new.sha256, "4" * 64)
         self.assertFalse(diff.is_empty)
-        self.assertTrue(diff.has_new_content)
 
     def test_identical_inventories_are_empty(self) -> None:
         diff = mobsf_scan.diff_inventories(self.base, list(self.base))
         self.assertTrue(diff.is_empty)
-        self.assertFalse(diff.has_new_content)
-
-    def test_removal_alone_is_not_new_content(self) -> None:
-        remaining = [lib for lib in self.base if not lib.path.endswith("gone.so")]
-        diff = mobsf_scan.diff_inventories(self.base, remaining)
-
-        self.assertEqual(len(diff.removed), 1)
-        self.assertFalse(diff.is_empty)
-        self.assertFalse(diff.has_new_content)
-
-    def test_move_between_abis_is_not_new_content(self) -> None:
-        current = [
-            mobsf_scan.NativeLib("lib/arm64-v8a/keep.so", "arm64-v8a", 1, "1" * 64),
-            mobsf_scan.NativeLib("lib/x86_64/moved.so", "x86_64", 3, "3" * 64),
-        ]
-        diff = mobsf_scan.diff_inventories(self.base, current)
-
-        self.assertEqual([lib.path for lib in diff.added], ["lib/x86_64/moved.so"])
-        self.assertEqual(
-            [lib.path for lib in diff.removed],
-            ["lib/arm64-v8a/gone.so", "lib/arm64-v8a/moved.so"],
-        )
-        self.assertFalse(diff.is_empty)
-        self.assertFalse(diff.has_new_content)
 
     def test_render_lists_each_change(self) -> None:
         current = [
@@ -171,131 +125,133 @@ class DiffTest(unittest.TestCase):
         self.assertIn("Identical inventory", report)
 
 
-class CommandLineTest(unittest.TestCase):
-    def _apk(self, tmp: Path) -> Path:
-        return make_apk(
-            tmp / "release.apk",
+def report(high: list[tuple[str, str]] = (), no_canary: list[str] = ()) -> dict:
+    """The parts of a MobSF report the gate reads."""
+    return {
+        "appsec": {
+            "high": [
+                {"section": section, "title": title, "description": "d"}
+                for section, title in high
+            ]
+        },
+        "code_analysis": {"findings": {"android_logging": {}}},
+        "binary_analysis": [
             {
-                "lib/arm64-v8a/libapp.so": b"app",
-                "lib/arm64-v8a/libunity.so": b"unity",
+                "name": "lib/arm64-v8a/libapp.so",
+                "nx": {"severity": "info"},
+                "stack_canary": {"severity": "info"},
             },
-        )
+            *(
+                {"name": name, "stack_canary": {"severity": "high"}}
+                for name in no_canary
+            ),
+        ],
+    }
 
-    def test_skip_scan_writes_inventory_without_network(self) -> None:
+
+class FakeMobSF:
+    """Answers with the report set for the APK whose hash it was given."""
+
+    reports: dict[str, object] = {}
+
+    def __init__(self, url: str, api_key: str) -> None:
+        pass
+
+    def upload(self, apk: Path) -> str:
+        return apk.name
+
+    def scan(self, checksum: str) -> dict:
+        return {}
+
+    def report_json(self, checksum: str) -> bytes:
+        answer = self.reports[checksum]
+        if isinstance(answer, Exception):
+            raise answer
+        return json.dumps(answer).encode()
+
+
+OLD = ("manifest", "Clear text traffic is Enabled For App")
+NEW = ("manifest", "Activity (com.example.Open) is not Protected.")
+
+
+class GateTest(unittest.TestCase):
+    def run_gate(self, before: object, after: object) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            make_apk(tmp_path / "last.apk", {"lib/arm64-v8a/libapp.so": b"old"})
+            make_apk(tmp_path / "new.apk", {"lib/arm64-v8a/libapp.so": b"new"})
             out = tmp_path / "out"
-            code = mobsf_scan.main(
-                [
-                    "--apk",
-                    str(self._apk(tmp_path)),
-                    "--out-dir",
-                    str(out),
-                    "--skip-scan",
-                ]
-            )
-
-            self.assertEqual(code, 0)
-            inventory = json.loads((out / "native-libs.json").read_text())
-            self.assertEqual(len(inventory["libraries"]), 2)
-            self.assertFalse((out / "native-libs-diff.md").exists())
-
-    def test_baseline_diff_is_written(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            out = tmp_path / "out"
-            baseline = tmp_path / "baseline.json"
-            baseline.write_text(
-                json.dumps(
-                    {
-                        "schema": mobsf_scan.INVENTORY_SCHEMA,
-                        "libraries": [
-                            {
-                                "path": "lib/arm64-v8a/libapp.so",
-                                "abi": "arm64-v8a",
-                                "size": 3,
-                                "sha256": "0" * 64,
-                            }
-                        ],
-                    }
+            FakeMobSF.reports = {"last.apk": before, "new.apk": after}
+            with mock.patch.object(mobsf_scan, "MobSF", FakeMobSF):
+                code = mobsf_scan.main(
+                    [
+                        "--apk", str(tmp_path / "new.apk"),
+                        "--baseline-apk", str(tmp_path / "last.apk"),
+                        "--baseline-tag", "v0.3.26",
+                        "--tag", "v0.3.27",
+                        "--out-dir", str(out),
+                        "--api-key", "k",
+                    ]
                 )
-            )
-            code = mobsf_scan.main(
-                [
-                    "--apk",
-                    str(self._apk(tmp_path)),
-                    "--out-dir",
-                    str(out),
-                    "--skip-scan",
-                    "--baseline",
-                    str(baseline),
-                    "--baseline-tag",
-                    "v0.3.17",
-                    "--tag",
-                    "v0.3.18",
-                ]
-            )
+            self.assertIn("Changed", (out / "native-libs-diff.md").read_text())
+            self.assertTrue((out / "native-libs.json").is_file())
+            findings = out / "findings.md"
+            return code, findings.read_text() if findings.is_file() else ""
 
-            self.assertEqual(code, 0)
-            diff = (out / "native-libs-diff.md").read_text()
-            self.assertIn("v0.3.17 -> v0.3.18", diff)
-            self.assertIn("Changed", diff)  # libapp.so hash differs
-            self.assertIn("Added", diff)  # libunity.so is new
+    def test_old_findings_are_reported_and_pass(self) -> None:
+        same = report([OLD], ["lib/arm64-v8a/libglasses.so"])
+        code, findings = self.run_gate(same, same)
+        self.assertEqual(code, 0)
+        self.assertIn("stop the release (0)", findings)
+        self.assertIn("reported only (2)", findings)
+        self.assertIn(OLD[1], findings)
 
-    def test_fail_on_change_only_fires_on_new_content(self) -> None:
+    def test_a_new_appsec_finding_stops(self) -> None:
+        code, findings = self.run_gate(report([OLD]), report([OLD, NEW]))
+        self.assertEqual(code, 4)
+        self.assertIn("stop the release (1)", findings)
+        self.assertIn(NEW[1], findings)
+
+    def test_a_new_library_finding_stops(self) -> None:
+        code, findings = self.run_gate(
+            report(), report(no_canary=["lib/arm64-v8a/libnew.so"])
+        )
+        self.assertEqual(code, 4)
+        self.assertIn("stack_canary in lib/arm64-v8a/libnew.so", findings)
+
+    def test_a_finding_that_went_away_passes(self) -> None:
+        self.assertEqual(self.run_gate(report([OLD]), report())[0], 0)
+
+    def test_an_incomplete_report_on_either_side_stops(self) -> None:
+        for key in ("appsec", "code_analysis", "binary_analysis"):
+            broken = report()
+            del broken[key]
+            self.assertEqual(self.run_gate(report(), broken)[0], 1, key)
+            self.assertEqual(self.run_gate(broken, report())[0], 1, key)
+
+    def test_a_mobsf_failure_stops(self) -> None:
+        down = RuntimeError("curl exited 56")
+        self.assertEqual(self.run_gate(report(), down)[0], 1)
+
+
+class CommandLineTest(unittest.TestCase):
+    def _run(self, apk: str, key: str) -> int:
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            out = tmp_path / "out"
-            baseline = tmp_path / "baseline.json"
-            mobsf_scan.write_inventory(
+            good = make_apk(Path(tmp) / "good.apk", {"lib/arm64-v8a/a.so": b"a"})
+            return mobsf_scan.main(
                 [
-                    mobsf_scan.NativeLib("lib/arm64-v8a/libapp.so", "arm64-v8a", 3, "0" * 64),
-                    mobsf_scan.NativeLib("lib/arm64-v8a/libunity.so", "arm64-v8a", 5, "1" * 64),
-                ],
-                baseline,
-            )
-            # Same set, both hashes differ -> new content -> exit 3.
-            code = mobsf_scan.main(
-                [
-                    "--apk",
-                    str(self._apk(tmp_path)),
-                    "--out-dir",
-                    str(out),
-                    "--skip-scan",
-                    "--baseline",
-                    str(baseline),
-                    "--fail-on-change",
+                    "--apk", str(Path(tmp) / apk),
+                    "--baseline-apk", str(good),
+                    "--out-dir", str(Path(tmp) / "out"),
+                    "--api-key", key,
                 ]
             )
-            self.assertEqual(code, 3)
 
     def test_missing_apk_is_a_clean_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            code = mobsf_scan.main(
-                [
-                    "--apk",
-                    str(Path(tmp) / "absent.apk"),
-                    "--out-dir",
-                    str(Path(tmp) / "out"),
-                    "--skip-scan",
-                ]
-            )
-        self.assertEqual(code, 2)
+        self.assertEqual(self._run("absent.apk", "k"), 2)
 
     def test_scan_without_a_key_refuses_to_guess(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            code = mobsf_scan.main(
-                [
-                    "--apk",
-                    str(self._apk(tmp_path)),
-                    "--out-dir",
-                    str(tmp_path / "out"),
-                    "--api-key",
-                    "",
-                ]
-            )
-        self.assertEqual(code, 64)
+        self.assertEqual(self._run("good.apk", ""), 64)
 
 
 if __name__ == "__main__":
