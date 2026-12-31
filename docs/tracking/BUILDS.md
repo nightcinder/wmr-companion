@@ -18,7 +18,7 @@ Android XR runs that exist are listed in the Hardware row.
 | Unified or fallback | Truly unified. Per-vendor build flavors were dropped in 0.3.2; `unified` is the only published flavor |
 | Signing | Project release key (`CN=WMR Companion`); signed by CI on `v*` tags |
 | Hardware | **Not run on a VITURE or XREAL device**; vendor dispatch, tracking rates and permissions are unverified. Android XR runs exist: the 0.3.15 and 0.3.16 builds ran on a Google Aura headset, and the 0.3.27 build at `8ff1265` made the 2026-11-29 capture, all for pose-filter captures (`../runs/sheets/pose-filter.md`) |
-| Licence gate | Pinned `unity-export-1.4` (SHA-256 `da077615c7925a37fea7c41f8815ff2ff25e760b7c5c4be3c04f84a7467bfae3`); owner approved SDK redistribution |
+| Licence gate | Pinned `unity-export-1.4` (SHA-256 `da077615c7925a37fea7c41f8815ff2ff25e760b7c5c4be3c04f84a7467bfae3`), read from the private `nightcinder/viture-sdk` since ONYX-98; owner approved SDK redistribution |
 
 Latest pre-release: [`v0.3.27-rc.5`](https://github.com/nightcinder/wmr-companion/releases/tag/v0.3.27-rc.5),
 pre-release tag at `dd08090b4e308b25dfb48bb848c480039d3c1f89`, published 2026-11-30, app
@@ -94,7 +94,9 @@ The `unified` app flavor links that shared export from
 
 1. In `packages/wmr_tracking_unity/unity`, with both proprietary SDKs imported, choose
    **WMR > Export unified unityLibrary**. Exporting needs Unity 6000.0.27f1 and the
-   vendors' SDK terms; the export is gitignored and is never committed. The
+   vendors' SDK terms; the export is gitignored and is never committed to this
+   repository or published: approved exports are kept in the private
+   `nightcinder/viture-sdk` ([RELEASE_SIGNING.md](../RELEASE_SIGNING.md)). The
    configuration step pins **Graphics APIs = OpenGLES3 only**: VITURE's display
    provider is EGL/OpenGL ES only, and a Vulkan player null-derefs in
    `VitureDisplayProvider::GfxThread_Stop` when hand tracking starts.

@@ -18,10 +18,16 @@ The binary and its `LICENSE` / `NOTICE` are not in this repository. They are in
 the private repository `nightcinder/viture-sdk`, under `2.4.1/`. CI reads it
 with a read-only deploy key, the Actions secret `VITURE_SDK_DEPLOY_KEY`.
 
+The Unity export carries VITURE's Unity plugin, so the same repository holds it,
+under `unity-export/<version>/`, split into parts
+([RELEASE_SIGNING.md](RELEASE_SIGNING.md)).
+
 `.github/actions/unified-apk` (used by `release-unified` and the release dex
-check) clones it, checks the size and digest of `libglasses.so`, copies it into
-`apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/` and deletes the
-clone and the key. It fails the job if the file is missing or different. The
+check) clones only the two directories it needs, checks the size and digest of
+`libglasses.so`, copies it into
+`apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/`, rebuilds and
+checks `unityLibrary.zip` outside the checkout, and deletes the clone and the
+key. It fails the job if the file is missing or different. The
 debug flavor does not stage the SDK. The `jniLibs/` path is gitignored.
 
 The repository is public, so its logs, artifacts and caches are readable by
@@ -39,8 +45,9 @@ VITURE's SDK License Agreement (effective September 2025, ships as
 - **1.3** permits distributing the SDK in object code form **only as a
   component of a Developed Program** — the APK.
 - **2.1.2 / 2.1.8** forbid distributing or publishing the SDK itself, so the
-  `.so`, the headers, and any archive containing them must never be committed,
-  uploaded as a release asset, published as a CI artifact, or handed out on
+  `.so`, the headers, and any archive containing them (the Unity export
+  included) must never be committed to a public repository, uploaded as a public
+  release asset, published as a CI artifact, or handed out on
   their own. Only the built APK travels.
 - **2.3.1** requires an end-user licence that forbids reverse engineering the
   SDK and requires users to indemnify VITURE. That text is
