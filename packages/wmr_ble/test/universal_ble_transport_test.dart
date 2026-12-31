@@ -647,6 +647,95 @@ void main() {
     });
   });
 
+  group('concurrent connect', () {
+    test('coalesces duplicate connects onto one setup', () async {
+      final gate = adapter.connectGate = Completer<void>();
+      final first = t.connect(id);
+      final second = t.connect(id);
+      await pump();
+      expect(adapter.calls.where((c) => c == 'connect'), hasLength(1));
+
+      gate.complete();
+      await Future.wait([first, second]);
+
+      expect(adapter.calls.where((c) => c == 'connect'), hasLength(1));
+      expect(adapter.calls.where((c) => c == 'discoverServices'), hasLength(1));
+      expect(adapter.calls, isNot(contains('disconnect')));
+      expect(t.statusFor(id).phase, BleLinkPhase.ready);
+      expect(t.negotiatedMtu(id), 185);
+      expect(await t.connectionState(id).first, BleConnectionState.connected);
+    });
+
+    test(
+      'a duplicate setup that would fail cannot disconnect the ready session',
+      () async {
+        final gate = Completer<void>();
+        final failing = _FailSecondConnectAdapter();
+        failing.connectGate = gate;
+        final transport = UniversalBleTransport(
+          adapter: failing,
+          clock: clock,
+          scanTimeout: const Duration(milliseconds: 30),
+        );
+        addTearDown(transport.dispose);
+
+        final first = transport.connect(id);
+        final second = transport.connect(id);
+        await pump();
+        expect(failing.connectCalls, 1);
+
+        gate.complete();
+        await Future.wait([first, second]);
+
+        expect(failing.connectCalls, 1);
+        expect(failing.calls, isNot(contains('disconnect')));
+        expect(transport.statusFor(id).phase, BleLinkPhase.ready);
+        expect(transport.negotiatedMtu(id), 185);
+        expect(
+          await transport.connectionState(id).first,
+          BleConnectionState.connected,
+        );
+      },
+    );
+
+    test(
+      'a shared failed setup fails both callers and clears for retry',
+      () async {
+        adapter.connectError = StateError('timeout');
+        final expected = throwsA(
+          isA<BleTransportException>().having(
+            (e) => e.phase,
+            'phase',
+            BleLinkPhase.connectFailed,
+          ),
+        );
+        final first = expectLater(t.connect(id), expected);
+        final second = expectLater(t.connect(id), expected);
+        await Future.wait([first, second]);
+
+        expect(adapter.calls, ['connect', 'disconnect']);
+        expect(t.statusFor(id).phase, BleLinkPhase.connectFailed);
+
+        adapter.connectError = null;
+        await t.connect(id);
+        expect(t.statusFor(id).phase, BleLinkPhase.ready);
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+      },
+    );
+
+    test('a duplicate connect against a ready session is a no-op', () async {
+      await t.connect(id);
+      adapter.connectError = StateError('duplicate setup should not run');
+      final callsAtReady = adapter.calls.toList();
+
+      await t.connect(id);
+
+      expect(adapter.calls, callsAtReady);
+      expect(t.statusFor(id).phase, BleLinkPhase.ready);
+      expect(await t.connectionState(id).first, BleConnectionState.connected);
+    });
+  });
+
   group('notifications', () {
     test('are stamped when received, before anything consumes them', () async {
       final stream = await connectAndSubscribe();
@@ -1379,5 +1468,21 @@ class _GatedPermissionAdapter extends FakeBleAdapter {
     } finally {
       _inFlight--;
     }
+  }
+}
+
+/// Fails the second adapter connect, so a queued duplicate setup fails while
+/// the first setup's link is live.
+class _FailSecondConnectAdapter extends FakeBleAdapter {
+  int connectCalls = 0;
+
+  @override
+  Future<void> connect(String deviceId) async {
+    connectCalls++;
+    if (connectCalls == 2) {
+      calls.add('connect');
+      throw StateError('duplicate setup failed');
+    }
+    return super.connect(deviceId);
   }
 }

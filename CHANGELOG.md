@@ -13,6 +13,9 @@ keeps its own changelog. This file records the release as a whole.
   returning `ConfigReadFailure.inconsistent` for malformed windows. The Swift
   `WMRCompanionKit` parser and calibration reader enforce the same limit and
   window shape. Host-tested Dart; Swift tests not run here.
+- `wmr_ble`: concurrent `connect` calls for one device coalesce onto a single
+  in-flight setup, and a queued duplicate setup never replaces or disconnects
+  an already-ready session.
 - `wmr_core`: add a standalone pure-Dart PSVR2 protocol parser
   (`packages/wmr_core/lib/protocol/psvr2.dart`) for 79-byte `0x31` frames and
   Feature `0x05` calibration: CRC-32 checks, two-part calibration assembly in

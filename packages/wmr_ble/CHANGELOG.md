@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Concurrent `connect` calls for the same device coalesce onto one in-flight
+  setup; a queued duplicate setup returns without replacing or disconnecting an
+  already-ready session.
+
 ## 0.3.0
 
 - Version aligned with the v0.3.0 release; `wmr_core` constraint raised to `^0.3.0`.
