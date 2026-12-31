@@ -5,6 +5,10 @@ keeps its own changelog. This file records the release as a whole.
 
 ## Unreleased
 
+- Releases build on GitHub-hosted runners. A tag is now scanned by MobSF, in a
+  container inside the job, before anything of it is published: a high-severity
+  finding that the last release did not have stops it (ONYX-84). `libglasses.so`
+  comes from a private repository through a read-only deploy key.
 - `wmr_core`: add a standalone pure-Dart PSVR2 protocol parser
   (`packages/wmr_core/lib/protocol/psvr2.dart`) for 79-byte `0x31` frames and
   Feature `0x05` calibration: CRC-32 checks, two-part calibration assembly in

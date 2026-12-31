@@ -1,0 +1,232 @@
+name: Build the unified release APK
+description: >-
+  Builds and checks the signed unified arm64-v8a APK on a GitHub-hosted runner.
+  `release-unified` and the release dex check both use it, so a pull request
+  exercises the same build a tag publishes.
+
+  The VITURE `libglasses.so` comes from the private repository
+  nightcinder/viture-sdk. Its licence allows it only inside the APK: never add a
+  step here that uploads, caches or prints it, and keep the Gradle cache
+  read-only, because Gradle's caches hold copies of the native libraries.
+
+inputs:
+  viture-deploy-key:
+    description: Read-only SSH deploy key of nightcinder/viture-sdk
+    required: true
+  keystore-base64:
+    description: The release keystore, base64
+    required: true
+  store-password:
+    description: Release keystore password
+    required: true
+  key-password:
+    description: Release key password
+    required: true
+  github-token:
+    description: Token that can read this repository's releases
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The hosted image leaves about 20 GB. The export, the build and the two
+    # MobSF scans that follow need more than that in the worst case.
+    - name: Free disk space
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+        df -h /
+
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    - name: Install the pinned NDK and CMake
+      shell: bash
+      # `ANDROID_NDK_VERSION` matches the `ndkVersion` that
+      # `install_unity_export.sh` pins for the export.
+      env:
+        ANDROID_NDK_VERSION: 28.2.13676358
+        ANDROID_CMAKE_VERSION: 3.22.1
+      run: |
+        # Not `pipefail` (`shell: bash` turns it on): `yes` exits with SIGPIPE
+        # once sdkmanager stops reading its licence prompts, which is not a
+        # failure here.
+        set -eu
+        set +o pipefail
+        ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+        cmake="$ANDROID_HOME/cmake/$ANDROID_CMAKE_VERSION"
+        sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        [ -d "$ndk" ] || yes | "$sdkmanager" "ndk;$ANDROID_NDK_VERSION"
+        [ -d "$cmake" ] || yes | "$sdkmanager" "cmake;$ANDROID_CMAKE_VERSION"
+        test -d "$ndk"
+        test -d "$cmake"
+        echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+        echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+
+    # Read-only on purpose: a saved Gradle cache would carry libglasses.so.
+    - uses: gradle/actions/setup-gradle@v6
+      with:
+        cache-read-only: true
+
+    - uses: ./.github/actions/flutter-setup
+
+    - shell: bash
+      run: flutter pub get
+
+    # Monado's config key (BSL-1.0) is not committed, but the published APK
+    # must carry it, so a failed download, a wrong size, or a header that is
+    # not the pinned one fails the job. The URL is pinned to the last monado
+    # commit that touched the file, and the SHA-256 covers the extracted key.
+    - name: Fetch Monado config key
+      shell: bash
+      working-directory: apps/wmr_companion_app
+      run: |
+        set -euo pipefail
+        dart run ../../tool/fetch_wmr_config_key.dart \
+          --url https://gitlab.freedesktop.org/monado/monado/-/raw/01c6e4ed28dc6e85b84d4683831947862a64844c/src/xrt/drivers/wmr/wmr_config_key.h
+        test "$(stat -c%s assets/monado/wmr_config_key.bin)" = "1024"
+        echo "f0fbc70a916dbe0b87e9162ddee6b9fd768696354d9cd3cd0e7f9ddd90f6f1dc  assets/monado/wmr_config_key.bin" \
+          | sha256sum --check --strict
+
+    - name: Decode release keystore
+      shell: bash
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+      run: |
+        set -euo pipefail
+        if [ -z "${KEYSTORE_BASE64:-}" ]; then
+          echo "::error::WMR_RELEASE_KEYSTORE_BASE64 is not set; nothing can be signed."
+          exit 1
+        fi
+        umask 077
+        printf '%s' "$KEYSTORE_BASE64" | base64 --decode \
+          > apps/wmr_companion_app/android/wmr-release.keystore
+
+    # Gate 1, the checkerboard captures and Gate 9 call into the VITURE C SDK,
+    # so a release built without libglasses.so reports sdkUnavailable for all
+    # three (ONY-740). The file is pinned by size and digest, and the clone and
+    # the key are gone before the build starts.
+    - name: Stage the VITURE C SDK
+      shell: bash
+      env:
+        DEPLOY_KEY: ${{ inputs.viture-deploy-key }}
+      run: |
+        set -euo pipefail
+        if [ -z "${DEPLOY_KEY:-}" ]; then
+          echo "::error::VITURE_SDK_DEPLOY_KEY is not set; libglasses.so cannot be read."
+          exit 1
+        fi
+        work="$(mktemp -d "$RUNNER_TEMP/viture.XXXXXX")"
+        trap 'rm -rf "$work"' EXIT
+        (umask 077; printf '%s\n' "$DEPLOY_KEY" > "$work/key")
+        # GitHub's published host key (https://api.github.com/meta).
+        echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" \
+          > "$work/known_hosts"
+        GIT_SSH_COMMAND="ssh -i $work/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$work/known_hosts" \
+          git clone --quiet --depth 1 git@github.com:nightcinder/viture-sdk.git "$work/sdk"
+        src="$work/sdk/2.4.1/libglasses.so"
+        test "$(stat -c%s "$src")" = "2076360" \
+          || { echo "::error::libglasses.so is not the 2,076,360-byte 2.4.1 build"; exit 1; }
+        echo "8ac615769b76cfe6fa05354b73048117f3d6ba2f54fef5b6ea6b128cbb2eb0a3  $src" \
+          | sha256sum --check --strict --status
+        mkdir -p apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a
+        cp "$src" apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/libglasses.so
+
+    # The export is a 272 MB release asset on a stable tag, never a file in the
+    # repository or in this branch's history. The digest pins ONY-856's
+    # approved export; a different one is not the artifact the owner approved.
+    - name: Download the approved Unity export
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        UNITY_EXPORT_TAG: unity-export-1.4
+        UNITY_EXPORT_SHA256: da077615c7925a37fea7c41f8815ff2ff25e760b7c5c4be3c04f84a7467bfae3
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/unity-export"
+        gh release download "$UNITY_EXPORT_TAG" \
+          --repo "$GITHUB_REPOSITORY" \
+          --pattern unityLibrary.zip \
+          --dir "$RUNNER_TEMP/unity-export"
+        echo "$UNITY_EXPORT_SHA256  $RUNNER_TEMP/unity-export/unityLibrary.zip" \
+          | sha256sum --check --strict
+
+    # The digest only proves the bytes match the pin. This proves the content is
+    # the ONY-802 export: both vendor runtimes, the ONY-612 stereo rig and the
+    # ONY-802 displayless hand path. A stale or mono export fails here, before
+    # the long build rather than in the published APK.
+    - name: Check the export carries both vendors and the VITURE stereo path
+      shell: bash
+      working-directory: apps/wmr_companion_app
+      run: python3 tool/check_unity_export.py "$RUNNER_TEMP/unity-export/unityLibrary.zip"
+
+    - name: Install the export as the unified unityLibrary
+      shell: bash
+      working-directory: apps/wmr_companion_app
+      run: |
+        tool/install_unity_export.sh unified "$RUNNER_TEMP/unity-export/unityLibrary.zip"
+        rm -rf "$RUNNER_TEMP/unity-export"
+
+    # The export ships arm64-v8a natives only, so a 32-bit or x86_64 split
+    # would install but carry no Unity runtime at all. Build the one ABI that
+    # can actually hold both vendors.
+    - name: Build the signed unified APK
+      shell: bash
+      working-directory: apps/wmr_companion_app
+      env:
+        WMR_RELEASE_STORE_FILE: ../wmr-release.keystore
+        WMR_RELEASE_STORE_PASSWORD: ${{ inputs.store-password }}
+        WMR_RELEASE_KEY_ALIAS: wmr-companion
+        WMR_RELEASE_KEY_PASSWORD: ${{ inputs.key-password }}
+      run: >-
+        tool/build_flavor.sh unified --release --split-per-abi
+        --target-platform android-arm64
+
+    # Both Unity runtimes, their hand tracking libraries, the Monado config key
+    # and the pinned libglasses.so are packaged in the APK.
+    - name: Check the unified APK
+      shell: bash
+      working-directory: apps/wmr_companion_app
+      run: |
+        set -euo pipefail
+        apk=build/app/outputs/flutter-apk/app-arm64-v8a-unified-release.apk
+        python3 tool/check_unified_apk.py "$apk" --require-lib lib/arm64-v8a/libglasses.so
+        digest="$(unzip -p "$apk" lib/arm64-v8a/libglasses.so | sha256sum | cut -d' ' -f1)"
+        test "$digest" = "8ac615769b76cfe6fa05354b73048117f3d6ba2f54fef5b6ea6b128cbb2eb0a3" \
+          || { echo "::error::the libglasses.so in the APK is not the pinned 2.4.1 build"; exit 1; }
+        echo "libglasses.so in the APK matches the pinned 2.4.1 build."
+
+    - name: Verify the APK is signed with the project key
+      shell: bash
+      working-directory: apps/wmr_companion_app
+      run: |
+        set -euo pipefail
+        apk=build/app/outputs/flutter-apk/app-arm64-v8a-unified-release.apk
+        apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+        if [ ! -x "$apksigner" ]; then
+          echo "::error::apksigner not found under $ANDROID_HOME/build-tools"
+          exit 1
+        fi
+        certs="$("$apksigner" verify --print-certs "$apk")"
+        echo "$certs"
+        if grep -q 'CN=Android Debug' <<<"$certs"; then
+          echo "::error::$apk is signed with the Android debug key"
+          exit 1
+        fi
+        if ! grep -q 'CN=WMR Companion' <<<"$certs"; then
+          echo "::error::$apk has no CN=WMR Companion signer"
+          exit 1
+        fi
+        if ! grep -qi 'bdaa32b51ad3afd267d0f80f28a473b85319f8c37e26289cf1dc1ff7cfaae256' <<<"$certs"; then
+          echo "::error::$apk certificate SHA-256 does not match the documented key"
+          exit 1
+        fi
+
+    - name: Remove the keystore and the staged VITURE SDK
+      if: ${{ always() }}
+      shell: bash
+      run: |
+        rm -f apps/wmr_companion_app/android/wmr-release.keystore
+        rm -f apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/libglasses.so

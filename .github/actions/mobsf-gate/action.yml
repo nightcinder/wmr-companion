@@ -1,0 +1,120 @@
+name: MobSF release gate
+description: >-
+  Scans an APK and the last published release's APK with one MobSF container
+  inside the job. Fails when the new APK has a high-severity finding that the
+  last release does not have, and writes the native library diff. Publishes
+  nothing. Needs a checkout with full history and tags.
+
+inputs:
+  apk:
+    description: The APK to judge
+    required: true
+  ref:
+    description: The tag being released, or HEAD for a rehearsal
+    required: true
+  github-token:
+    description: Token that can read this repository's releases
+    required: true
+  report-name:
+    description: Name of the uploaded report artifact
+    required: true
+
+outputs:
+  baseline-tag:
+    description: Tag of the last published release, which the APK was compared with
+    value: ${{ steps.baseline.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download the last release's APK
+      id: baseline
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REF: ${{ inputs.ref }}
+      run: |
+        set -euo pipefail
+        tag="$(python3 tool/release_baseline.py "$REF")"
+        mkdir -p "$RUNNER_TEMP/mobsf/baseline"
+        gh release download "$tag" \
+          --repo "$GITHUB_REPOSITORY" \
+          --pattern '*-unified-arm64-v8a.apk' \
+          --dir "$RUNNER_TEMP/mobsf/baseline"
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "Comparing with $tag."
+
+    # MobSF 4.7.2, pinned by digest so that a new scanner version arrives
+    # through a reviewed change. Its key is made here and dies with the job.
+    - name: Start MobSF
+      shell: bash
+      env:
+        MOBSF_IMAGE: opensecurity/mobile-security-framework-mobsf@sha256:03343c048aa9991b264ecb6ebe702ef3fece00f17a080001e4371639947cc1c0
+      run: |
+        set -euo pipefail
+        # The build's Gradle daemons hold memory that jadx needs.
+        pkill -f 'GradleDaemon|KotlinCompileDaemon' || true
+        key="$(openssl rand -hex 32)"
+        echo "::add-mask::$key"
+        echo "MOBSF_API_KEY=$key" >> "$GITHUB_ENV"
+        # JADX gets 50 minutes, not MobSF's 17: a runner has few cores, and
+        # a decompile that times out stops the release.
+        MOBSF_API_KEY="$key" docker run --detach --name mobsf \
+          --env MOBSF_API_KEY --publish 127.0.0.1:8000:8000 \
+          --env MOBSF_JADX_TIMEOUT=3000 \
+          --env MOBSF_JADX_BINARY=/usr/local/bin/jadx-recorded \
+          --volume "$GITHUB_WORKSPACE/tool/mobsf_jadx.sh:/usr/local/bin/jadx-recorded:ro" \
+          "$MOBSF_IMAGE"
+        for _ in $(seq 60); do
+          if curl --silent --fail --output /dev/null --max-time 5 http://127.0.0.1:8000/login/; then
+            exit 0
+          fi
+          sleep 5
+        done
+        docker logs --tail 50 mobsf
+        echo "::error::MobSF did not start within 5 minutes."
+        exit 1
+
+    - name: Scan and compare
+      shell: bash
+      env:
+        APK: ${{ inputs.apk }}
+        REF: ${{ inputs.ref }}
+        BASELINE_TAG: ${{ steps.baseline.outputs.tag }}
+      run: |
+        set -euo pipefail
+        python3 tool/mobsf_scan.py \
+          --url http://127.0.0.1:8000 \
+          --apk "$APK" \
+          --baseline-apk "$RUNNER_TEMP"/mobsf/baseline/*.apk \
+          --baseline-tag "$BASELINE_TAG" \
+          --tag "$REF" \
+          --out-dir "$RUNNER_TEMP/mobsf"
+
+    # One line for each decompile (one only if both APKs are the same file). An exit such as out of memory leaves
+    # part of the code unread and nothing in MobSF's report.
+    - name: Check that JADX finished both decompiles
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker exec mobsf cat /tmp/jadx-exit | tool/mobsf_jadx_check.sh
+
+    # Finding titles and library hashes only. MobSF's full report quotes
+    # strings out of the native libraries, libglasses.so included, so it never
+    # leaves the job.
+    - name: Upload the findings
+      if: ${{ always() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.report-name }}
+        path: |
+          ${{ runner.temp }}/mobsf/findings.md
+          ${{ runner.temp }}/mobsf/native-libs.json
+          ${{ runner.temp }}/mobsf/native-libs-diff.md
+        if-no-files-found: warn
+        retention-days: 90
+
+    - name: Stop MobSF
+      if: ${{ always() }}
+      shell: bash
+      run: docker rm --force --volumes mobsf >/dev/null 2>&1 || true
