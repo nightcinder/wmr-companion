@@ -226,6 +226,33 @@ class PublicDataTests(unittest.TestCase):
             with self.subTest(host=host):
                 self.assertEqual(kinds(sample), ["personal Windows home path"])
 
+    def test_wsl_share_root_home_and_escaped_dollar_fail(self):
+        bs = "\\"
+        cases = (
+            bs.join(("", "", "wsl$", "Ubuntu", "root", ".ssh")),
+            "//wsl.localhost/Ubuntu/" + "root/.ssh",
+            bs.join(("", "", "wsl$", "Ubuntu", "root.")),
+            bs.join(("", "", "", "", "wsl" + bs + "$", "Ubuntu", "home", "alice")),
+        )
+        for sample in cases:
+            with self.subTest(sample=sample):
+                self.assertEqual(kinds(sample), ["personal Windows home path"])
+        self.assertEqual(kinds(bs.join(("", "", "wsl$", "Ubuntu", "rootfs"))), [])
+
+    def test_utf32_appended_at_any_offset_is_scanned(self):
+        text = "C:" + "\\Users\\alice"
+        with tempfile.TemporaryDirectory() as tmp:
+            for encoding in ("utf-32-le", "utf-32-be"):
+                for prefix in (b"log\n", b"log\n ", b"log\n  ", b"log\n   "):
+                    with self.subTest(encoding=encoding, prefix=prefix):
+                        path = os.path.join(tmp, "mixed.log")
+                        with open(path, "wb") as fh:
+                            fh.write(prefix + text.encode(encoding))
+                        self.assertEqual(
+                            [kind for _, _, kind, _ in check_public.scan_paths([path])],
+                            ["personal Windows home path"],
+                        )
+
     def test_data_right_after_another_script_fails(self):
         self.assertEqual(kinds("路径C:" + "\\Users\\alice"), ["personal Windows home path"])
         self.assertEqual(kinds("地址10.0." + "0.5"), ["private IPv4 address"])

@@ -42,9 +42,11 @@ MOUNTED_HOME = re.compile(
     r"/[A-Za-z]/Users/(\w[\w.-]*)",
     re.IGNORECASE,
 )
-# A Linux home reached from Windows: \\wsl$\<distro>\home\<name> or \\wsl.localhost\...
+# A Linux home reached from Windows: \\wsl$\<distro>\home\<name> or \root, also as \\wsl.localhost\...
+# A shell string may write the `$` as `\$`. Group 1 is the user's name, or `root`.
 WSL_HOME = re.compile(
-    r"(?<=[\\/])wsl(?:\$|\.localhost)(?:\\+|/)[^\\/\s]+(?:\\+|/)home(?:\\+|/)(\w[\w.-]*)",
+    r"(?<=[\\/])wsl(?:\\*\$|\.localhost)(?:\\+|/)[^\\/\s]+(?:\\+|/)"
+    r"(?:home(?:\\+|/)|(?=root(?![\w-]|\.\w)))(\w[\w-]*(?:\.[\w-]+)*)",
     re.IGNORECASE,
 )
 UNIX_HOME = re.compile(r"(?:/home|(?<![A-Za-z0-9_.)}~-])/Users)/(\w[\w.-]*)")
@@ -73,8 +75,10 @@ def decodings(data):
     for start in (0, 1):
         for encoding in ("utf-16-le", "utf-16-be"):
             yield data[start:].decode(encoding, "replace")
-    for encoding in ("utf-32-le", "utf-32-be"):
-        yield data.decode(encoding, "replace")
+    # Every alignment. The padding completes a last character that a shifted start cuts off.
+    for start in range(4):
+        for encoding in ("utf-32-le", "utf-32-be"):
+            yield (data[start:] + b"\0\0\0").decode(encoding, "replace")
 
 
 def normalise(line):
