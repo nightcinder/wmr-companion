@@ -53,9 +53,10 @@ cat > "$main/AndroidManifest.xml" <<'XML'
         <meta-data android:name="com.viture.xr.sdk_version" android:value="0.9.0" />
         <meta-data android:name="com.viture.xr.dof" android:value="6dof" />
         <meta-data android:name="com.nreal.supportDevices" android:value="stand-in" />
-        <!-- Exported and launchable, as the vendors ship them: the app's
-             unified manifest has to undo both. It removes a filter only if the
-             filter has exactly these actions and categories. -->
+        <!-- Exported and launchable, as the vendors ship them.
+             install_unity_export.sh unexports them. The app's unified manifest
+             removes a launcher filter only if the filter has exactly these
+             actions and categories. -->
         <activity android:name="com.unity3d.player.UnityPlayerActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

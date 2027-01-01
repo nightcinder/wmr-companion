@@ -225,8 +225,9 @@ with a throwaway key and a stand-in for the Unity export
 
 - the keep rules for our own plugin classes, `UnityPlayer` and XREAL's
   `GlassesInitProvider`;
-- that the app's manifest unexports the Unity and XREAL activities and removes
-  their launcher filters;
+- that the app's manifest removes the launcher filters of the Unity and XREAL
+  activities, and that those activities are not exported in the APK
+  (`tool/install_unity_export.sh` already unexports them before the merge);
 - that our own code adds no high-severity MobSF finding.
 
 It does not prove the `com.viture` and `android.hardware.display` keep rules,
