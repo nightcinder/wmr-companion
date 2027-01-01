@@ -20,6 +20,13 @@ keeps its own changelog. This file records the release as a whole.
   Disconnect, link loss and radio off stop new callers from joining a doomed
   attempt, while a separate marker keeps `subscribe` behaviour during setup
   unchanged.
+- Releases build on GitHub-hosted runners. A tag is now scanned by MobSF, in a
+  container inside the job, before anything of it is published: a high-severity
+  finding that the last release did not have stops it (ONYX-84). `libglasses.so`
+  comes from a private repository through a read-only deploy key.
+- The pinned Unity export now comes from the same private repository, not from a
+  public release of this one: VITURE's licence allows it only inside the APK
+  (ONYX-98).
 - `wmr_core`: add a standalone pure-Dart PSVR2 protocol parser
   (`packages/wmr_core/lib/protocol/psvr2.dart`) for 79-byte `0x31` frames and
   Feature `0x05` calibration: CRC-32 checks, two-part calibration assembly in

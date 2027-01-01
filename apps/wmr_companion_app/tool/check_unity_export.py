@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Host-side content check for the pinned unified Unity UaaL export.
 
-The release job downloads one 258 MB `unityLibrary.zip` from a release tag and
-builds the signed unified APK from it. The SHA-256 pin proves the bytes are the
-approved ones, but a tag or digest edited by mistake can still point at an
+The release job takes one 258 MB `unityLibrary.zip` from the private
+nightcinder/viture-sdk repository and builds the signed unified APK from it. The
+SHA-256 pin proves the bytes are the approved ones, but a version or digest
+edited by mistake can still point at an
 older export that builds a different app. This check refuses such a zip before
 the 120-minute release build:
 

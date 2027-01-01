@@ -168,10 +168,13 @@ CI publishes only the `unified` flavor. `base` remains buildable locally with
 
 `unified` is the artifact testers with VITURE or XREAL glasses install: one
 APK links a single `unityLibrary` carrying VITURE 0.9.0 and XREAL 3.1.0 and
-selects the vendor at runtime. The export is never committed or built in CI;
-`release-unified` downloads `unityLibrary.zip` from the `unity-export-1.4`
-release (a prerelease on purpose, so the export never takes the repository's
-"Latest release" flag), refuses it unless its SHA-256 is
+selects the vendor at runtime. The export is never committed to this repository
+or built in CI. It carries VITURE's plugin, so it is private: it must not be a
+release asset, a CI artifact or a cache entry here, and it travels only inside
+the APK ([VITURE_SDK.md](VITURE_SDK.md)). `release-unified` and the release dex
+check take it from `unity-export/1.4/` in the private repository
+`nightcinder/viture-sdk`, with the same read-only deploy key as `libglasses.so`,
+and refuse it unless the SHA-256 of the rebuilt `unityLibrary.zip` is
 `da077615c7925a37fea7c41f8815ff2ff25e760b7c5c4be3c04f84a7467bfae3` (the 
 export, built from merge commit `35d8015` whose `packages/wmr_tracking_unity`
 subtree is identical to `main` at `94573b2`, graphics APIs pinned to
@@ -181,15 +184,22 @@ mode, one built before the hand-only UaaL gate (`_embeddedUaaL`), or one
 built before the input start (`VITURE input subsystem did not start`),
 and runs `tool/check_unified_apk.py` on the arm64-v8a APK before
 publishing. The Monado config key fetch is not optional: the job fails unless
-the key is exactly 1024 bytes and is packaged in the APK. Re-publishing that
-asset is a one-off from a machine holding the zip:
+the key is exactly 1024 bytes and is packaged in the APK.
+
+To add an export, split the zip into parts below GitHub's file size limit in a
+clone of `nightcinder/viture-sdk`, from a machine holding the zip:
 
 ```sh
-gh release create unity-export-1.4 --prerelease --target <merge-commit> \
-  --title unity-export-1.4 \
-  --notes "Approved Unity UaaL export (VITURE 0.9.0 + XREAL 3.1.0 hand-only UaaL input start, GLES3 player) used by the unified release job."
-gh release upload unity-export-1.4 unityLibrary.zip unityLibrary.zip.sha256
+mkdir -p unity-export/<version>
+split -b 49000000 -d path/to/unityLibrary.zip unity-export/<version>/unityLibrary.zip.part-
+(cd path/to && sha256sum unityLibrary.zip) > unity-export/<version>/SHA256SUMS
+git add unity-export/<version> && git commit -m "Add unity-export-<version>" && git push
 ```
+
+Then set `UNITY_EXPORT_VERSION` and `UNITY_EXPORT_SHA256` in
+`.github/actions/unified-apk/action.yml`. To get an export back for a local
+build, clone that repository and run
+`cat unity-export/<version>/unityLibrary.zip.part-* > unityLibrary.zip`.
 
 Repository secrets (`Settings → Secrets and variables → Actions`):
 
@@ -198,6 +208,7 @@ Repository secrets (`Settings → Secrets and variables → Actions`):
 | `WMR_RELEASE_KEYSTORE_BASE64` | `base64 -w0 apps/wmr_companion_app/android/wmr-release.keystore` |
 | `WMR_RELEASE_STORE_PASSWORD` | keystore store password |
 | `WMR_RELEASE_KEY_PASSWORD` | key password from Paperclip `wmr-companion/release-key-password` |
+| `VITURE_SDK_DEPLOY_KEY` | private half of the read-only deploy key of `nightcinder/viture-sdk` ([VITURE_SDK.md](VITURE_SDK.md)) |
 
 The alias is fixed to `wmr-companion` in the workflow. `key.properties` wins
 over the environment, so a tag build never picks up a local key.properties from
@@ -225,8 +236,8 @@ green tag run means the published unified APK matches this document.
 ## Release body
 
 `release-unified` renders the body from first-parent history with
-`tool/release_notes.py`: one bullet per pull request merged since the previous
-version tag (a squash commit subject ending in `(#123)`), plus the assets the
+`tool/release_notes.py`: one bullet per pull request merged since the last
+published release (a squash commit subject ending in `(#123)`), plus the assets the
 tag publishes. The body is written to the run summary and passed to
 `gh release create --notes-file`; a re-run refreshes an existing release's
 notes. The generator and its tests use no network, so `python3 -m unittest -v

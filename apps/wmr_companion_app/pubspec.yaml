@@ -9,7 +9,7 @@ environment:
 resolution: workspace
 
 dependencies:
-  archive: ^4.7.1
+  archive: ^4.8.3
   crypto: ^3.0.8
   device_info_plus: ^13.3.0
   flutter:

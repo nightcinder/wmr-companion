@@ -14,23 +14,28 @@ into it; without it those steps report `sdkUnavailable`.
 | `libglasses.so` size | 2,076,360 bytes |
 | `libglasses.so` SHA-256 | `8ac615769b76cfe6fa05354b73048117f3d6ba2f54fef5b6ea6b128cbb2eb0a3` |
 
-The binary and its `LICENSE` / `NOTICE` are not in the repository. They live on
-the licensed self-hosted release runner at:
+The binary and its `LICENSE` / `NOTICE` are not in this repository. They are in
+the private repository `nightcinder/viture-sdk`, under `2.4.1/`. CI reads it
+with a read-only deploy key, the Actions secret `VITURE_SDK_DEPLOY_KEY`.
 
-```
-$HOME/.local/share/viture-sdk/2.4.1/
-├── libglasses.so
-├── LICENSE
-└── NOTICE
-```
+The Unity export carries VITURE's Unity plugin, so the same repository holds it,
+under `unity-export/<version>/`, split into parts
+([RELEASE_SIGNING.md](RELEASE_SIGNING.md)).
 
-`release-unified` copies `libglasses.so` into
-`apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/` after checking
-the size and digest, and fails the job if the file is missing or different. A
-provisioned runner therefore needs those three files before it can publish a
-release. The debug flavor does not stage the SDK. The job removes its copy in
-an `always()` step (the self-hosted workspace survives between runs), and the
-`jniLibs/` path is gitignored so a local staging step cannot be committed.
+`.github/actions/unified-apk` (used by `release-unified` and the release dex
+check) clones only the two directories it needs, checks the size and digest of
+`libglasses.so`, copies it into
+`apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/`, rebuilds and
+checks `unityLibrary.zip` outside the checkout, and deletes the clone and the
+key. It fails the job if the file is missing or different. The
+debug flavor does not stage the SDK. The `jniLibs/` path is gitignored.
+
+The repository is public, so its logs, artifacts and caches are readable by
+others. The build keeps the Gradle cache read-only (Gradle's caches hold copies
+of native libraries), and the MobSF gate uploads only finding titles, the native
+library inventory and its diff (MobSF's full report quotes strings from the
+libraries). Pull requests from forks get no
+secrets and skip the release dex check.
 
 ## Licence conditions
 
@@ -40,8 +45,9 @@ VITURE's SDK License Agreement (effective September 2025, ships as
 - **1.3** permits distributing the SDK in object code form **only as a
   component of a Developed Program** — the APK.
 - **2.1.2 / 2.1.8** forbid distributing or publishing the SDK itself, so the
-  `.so`, the headers, and any archive containing them must never be committed,
-  uploaded as a release asset, published as a CI artifact, or handed out on
+  `.so`, the headers, and any archive containing them (the Unity export
+  included) must never be committed to a public repository, uploaded as a public
+  release asset, published as a CI artifact, or handed out on
   their own. Only the built APK travels.
 - **2.3.1** requires an end-user licence that forbids reverse engineering the
   SDK and requires users to indemnify VITURE. That text is
@@ -69,7 +75,7 @@ APK has shipped this way since.
 
 ## Updating the SDK
 
-Replace the three files on the runner, update the size and digest in
-`.github/workflows/ci.yml`, and update the version in
+Replace the files in `nightcinder/viture-sdk`, update the path, size and digest
+in `.github/actions/unified-apk/action.yml`, and update the version in
 `assets/notices/viture_sdk.txt` and `assets/legal/eula.txt` if the agreement
 changes.

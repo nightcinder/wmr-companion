@@ -43,7 +43,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
   - `packages/wmr_tracking`: also `dart run tool/xr_contract_harness.dart`, `dart run tool/gate7_clock_replay.dart --fixture tool/fixtures/gate7/stable_offset.json`, `dart run tool/gate8_fallback_quality.dart`
 - Repo root, as CI runs them:
   - `./tool/fresh_app_check.sh`
-  - `python3 -m unittest -v tool/test_release_notes.py tool/test_mobsf_scan.py`
+  - `python3 -m unittest -v tool/test_release_notes.py tool/test_mobsf_scan.py tool/test_release_baseline.py`
   - from `apps/wmr_companion_app`: `python3 -m unittest -v tool/test_check_unified_apk.py tool/test_check_unity_export.py`, `tool/test_unity_export_install.sh`, `tool/test_flavor_wiring.sh`
   - Kotlin plugin tests: see the `android-flavors-kotlin` job in `.github/workflows/ci.yml`
   - Publish dry-run per published package: `dart pub publish --dry-run` (`flutter pub publish --dry-run` for Flutter packages)
@@ -76,7 +76,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
 - Never commit secrets, keystores, `key.properties`, or `local.properties`.
 
 ## Licensing (VITURE SDK)
-- Never commit, upload as a release asset, or publish as a CI artifact the VITURE SDK: no `libglasses.so` outside the built APK, no headers, no archive containing them. Only the APK may carry `libglasses.so` (`jniLibs/` is gitignored).
+- Never commit, upload as a release asset, or publish as a CI artifact the VITURE SDK: no `libglasses.so` outside the built APK, no headers, no archive containing them (the Unity export is one; it lives in the private `nightcinder/viture-sdk`). Only the APK may carry `libglasses.so` (`jniLibs/` is gitignored).
 - No VITURE SDK benchmark numbers in published material without VITURE's written consent. Do not use "VITURE" in the app name. Rules and clause numbers: `docs/VITURE_SDK.md`.
 
 ## Don'ts
