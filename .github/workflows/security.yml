@@ -99,6 +99,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/semgrep-venv"
           "$RUNNER_TEMP/semgrep-venv/bin/pip" install --quiet semgrep
       - name: Semgrep scan
+        # Its own limit, well inside the job's: the rules come from the public
+        # registry at run time, and a hung scan must leave time for the steps
+        # below.
+        timeout-minutes: 10
         # Not after a failed checkout: semgrep passes on an empty workspace, and
         # publishing that result would mark open alerts as fixed.
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}

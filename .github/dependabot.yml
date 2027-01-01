@@ -42,10 +42,13 @@ updates:
       - dependency-name: "gradle-wrapper"
       - dependency-name: "com.android.application"
       - dependency-name: "org.jetbrains.kotlin.android"
-  # Workflow actions are pinned to major tags, so Dependabot keeps them current
-  # one grouped PR at a time instead of one PR per action.
+  # Workflow actions are pinned to major tags or commits, and Dependabot keeps
+  # them current one grouped PR at a time instead of one PR per action. `/` only
+  # covers the workflows, so the composite actions are listed too.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
     groups:

@@ -34,6 +34,8 @@ jobs:
       swift_code: ${{ steps.filter.outputs.swift_code }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -120,6 +122,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/flutter-setup
         id: flutter
@@ -227,6 +231,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/flutter-setup
 
@@ -259,6 +265,8 @@ jobs:
         wmr_tracking_xreal:flutter
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/flutter-setup
 
@@ -375,6 +383,8 @@ jobs:
       ANDROID_CMAKE_VERSION: 3.22.1
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v6
         with:
@@ -504,6 +514,8 @@ jobs:
       ANDROID_CMAKE_VERSION: 3.22.1
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v6
         with:
@@ -559,6 +571,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Read-only: the wiring job is the single writer of the Gradle caches.
       # Each setup-gradle entry is keyed on the job name, so three writers put
@@ -594,6 +608,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # A Dart-only edit cannot change these packages, and main always runs
       # them because it has no review to catch a path the filter misses.
@@ -658,6 +674,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Generate the release body
@@ -737,6 +754,7 @@ jobs:
       # the default depth-1 checkout has no history to compare against.
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Refuse a tag that is not on main
