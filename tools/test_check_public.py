@@ -107,6 +107,56 @@ class PublicDataTests(unittest.TestCase):
             with self.subTest(sample=sample):
                 self.assertEqual(kinds(sample), ["personal Windows home path"])
 
+    def test_wrapped_windows_home_fails(self):
+        bs = "\\"
+        cases = (
+            bs + "/c" + bs + "/Users" + bs + "/alice",  # JSON-escaped slashes
+            bs + "/mnt" + bs + "/c" + bs + "/Users" + bs + "/alice",
+            "-I/c/Users" + "/alice/inc",
+            "-L/mnt/c/Users" + "/alice/lib",
+            "a" + bs + "nC:" + bs * 2 + "Users" + bs * 2 + "alice",
+            "a" + bs + "n/mnt/c/Users" + "/alice",
+            "/host_mnt/c/Users" + "/alice",
+            "/mnt/host/c/Users" + "/alice",
+            "/run/desktop/mnt/host/c/Users" + "/alice",
+            bs * 2 + "pc" + bs + "C$" + bs + "Users" + bs + "alice",
+            "file:///c%3A/Users" + "/alice",
+            "C%3A%5CUsers" + "%5Calice",
+            "%2Fc%2FUsers" + "%2Falice",
+            "/mnt/c/Users" + "/Øyvind",
+            "C:" + bs + "Users" + bs + "Øyvind",
+        )
+        for sample in cases:
+            with self.subTest(sample=sample):
+                self.assertEqual(kinds(sample), ["personal Windows home path"])
+
+    def test_wrapped_unix_home_fails(self):
+        bs = "\\"
+        cases = (
+            bs + "/Users" + bs + "/alice",
+            bs + "/home" + bs + "/alice",
+            "a" + bs + "t/Users" + "/alice",
+            "-I/Users" + "/alice/inc",
+            "/home/" + "Øyvind",
+        )
+        for sample in cases:
+            with self.subTest(sample=sample):
+                self.assertEqual(kinds(sample), ["personal home path"])
+
+    def test_utf16_with_zero_low_bytes_is_scanned(self):
+        # U+2500 has a zero low byte, so NULs fall on both bytes of each pair.
+        text = "─" * 200 + "\n/home/" + "alice\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            for encoding in ("utf-16-le", "utf-16-be"):
+                with self.subTest(encoding=encoding):
+                    path = os.path.join(tmp, encoding + ".log")
+                    with open(path, "wb") as fh:
+                        fh.write(text.encode(encoding))
+                    self.assertEqual(
+                        [(line, kind) for _, line, kind, _ in check_public.scan_paths([path])],
+                        [(2, "personal home path")],
+                    )
+
     def test_utf16_files_are_scanned(self):
         text = "log\r\nC:" + "\\Users" + "\\alice\\file.txt\r\n"
         cases = {
