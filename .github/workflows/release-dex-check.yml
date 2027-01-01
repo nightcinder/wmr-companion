@@ -14,6 +14,17 @@ name: Release dex check
 on:
   pull_request:
     paths:
+      # Dependencies: a version bump changes what R8 shrinks and what ships.
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'apps/wmr_companion_app/pubspec.yaml'
+      - 'packages/*/pubspec.yaml'
+      # The scripts that fetch, check, install and build the release's inputs.
+      - 'tool/fetch_wmr_config_key.dart'
+      - 'apps/wmr_companion_app/tool/build_flavor.sh'
+      - 'apps/wmr_companion_app/tool/install_unity_export.sh'
+      - 'apps/wmr_companion_app/tool/check_unified_apk.py'
+      - 'apps/wmr_companion_app/tool/check_unity_export.py'
       # R8 rules and the Gradle configuration that applies them.
       - 'apps/wmr_companion_app/android/app/proguard-rules.pro'
       - 'apps/wmr_companion_app/android/**/*.gradle.kts'

@@ -162,6 +162,12 @@ CI publishes only the `unified` flavor. `base` remains buildable locally with
 `tool/build_flavor.sh`, but it has no release path. The per-vendor
 `viture`/`xreal` flavors are retired.
 
+The first step of `release-unified` fails unless `build`, `android-flavors` and
+`ios` succeeded in the CI run that the push to `main` made for the tagged
+commit. Tag after that run is green. A newer push to `main` cancels the run of
+the older commit; re-run it first (this cancels a run that is still going for
+the newer commit, so wait for that one), then re-run the release job.
+
 | Job | Flavor | Build |
 |---|---|---|
 | `release-unified` | `unified` | downloads the approved export, `tool/install_unity_export.sh unified`, then `tool/build_flavor.sh unified --release --split-per-abi --target-platform android-arm64` |
