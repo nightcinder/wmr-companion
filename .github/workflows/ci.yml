@@ -62,6 +62,7 @@ jobs:
               - 'tool/**'
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/dependency-submission.yml'
             # The Swift packages are built on a macOS runner, which is the most
             # contended one available, and a Dart-only change cannot alter
             # them. A pull request that touches no Swift source skips that
@@ -140,6 +141,8 @@ jobs:
       # The release's "builds passed" step, against a fake `gh`.
       - name: Release CI gate tests
         run: python3 -m unittest -v tool/test_release_ci_gate.py
+      - name: Dependency submission workflow tests
+        run: python3 -m unittest -v tool/test_dependency_submission.py
       # Same for the export checker: synthetic unityLibrary zips, no 272 MB
       # artifact and no Unity install.
       - name: Unity export checker tests

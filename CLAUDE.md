@@ -43,7 +43,7 @@ Flutter companion library and reference app for ESP32 (BTstack) WMR controllers.
   - `packages/wmr_tracking`: also `dart run tool/xr_contract_harness.dart`, `dart run tool/gate7_clock_replay.dart --fixture tool/fixtures/gate7/stable_offset.json`, `dart run tool/gate8_fallback_quality.dart`
 - Repo root, as CI runs them:
   - `./tool/fresh_app_check.sh`
-  - `python3 -m unittest -v tool/test_release_notes.py tool/test_mobsf_scan.py tool/test_release_baseline.py tool/test_release_ci_gate.py`
+  - `python3 -m unittest -v tool/test_release_notes.py tool/test_mobsf_scan.py tool/test_release_baseline.py tool/test_release_ci_gate.py tool/test_dependency_submission.py`
   - from `apps/wmr_companion_app`: `python3 -m unittest -v tool/test_check_unified_apk.py tool/test_check_unity_export.py`, `tool/test_unity_export_install.sh`, `tool/test_flavor_wiring.sh`
   - Kotlin plugin tests: see the `android-flavors-kotlin` job in `.github/workflows/ci.yml`
   - Publish dry-run per published package: `dart pub publish --dry-run` (`flutter pub publish --dry-run` for Flutter packages)

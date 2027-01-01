@@ -17,7 +17,7 @@ concurrency:
 jobs:
   # Every security scan, as steps of one job. Each tool's steps run even when an
   # earlier tool failed, and any failed step fails the job. The job is named
-  # `betterleaks` because that check name is waited for outside this repository.
+  # `betterleaks`, and the `main` ruleset requires a check of that name.
   betterleaks:
     name: betterleaks
     runs-on: ubuntu-latest
