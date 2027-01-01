@@ -5,8 +5,9 @@ Usage:
   python3 tools/check_public.py [path ...]     (default: every git-tracked file)
 
 Fails on private IPv4 addresses (except the RFC 5737 documentation ranges, loopback and CIDR network
-ranges), personal home paths and credential-looking strings. Binary files are skipped. The exit status
-is 1 on any finding and 2 on scanner/git error.
+ranges), personal home paths and credential-looking strings. Files with a binary suffix are skipped.
+Other files with NUL bytes are read as UTF-16. The exit status is 1 on any finding and 2 on
+scanner/git error.
 """
 import argparse
 import ipaddress
@@ -14,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+from urllib.parse import unquote
 
 BINARY_SUFFIXES = (
     ".c4z", ".zip", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".pdf", ".gz", ".tgz", ".pyc", ".woff",
@@ -25,13 +27,25 @@ PRIVATE_IP = re.compile(
 )
 CIDR_SUFFIX = re.compile(r"/(\d{1,2})(?![0-9A-Za-z_/-]|\.[0-9A-Za-z])")
 DOC_IP_PREFIXES = ("192.0.2.", "198.51.100.", "203.0.113.", "127.", "0.0.0.0")
+# Backslash separators may be doubled by escaping, the colon may be escaped too (`C\:\\` in Java
+# .properties files), and an admin share writes the drive as `C$`.
 WINDOWS_HOME = re.compile(
-    r"\b[A-Za-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)([A-Za-z0-9_][A-Za-z0-9._-]*)",
+    r"\b[A-Za-z](?:\\*:|\$)(?:\\+|/)Users(?:\\+|/)(\w[\w.-]*)",
     re.IGNORECASE,
 )
-UNIX_HOME = re.compile(
-    r"(?:/home|(?<![A-Za-z0-9_.)}~-])/Users)/([A-Za-z0-9_][A-Za-z0-9._-]*)"
+# The same Windows home as Git Bash (/c/...), WSL (/mnt/c/...), Cygwin (/cygdrive/c/...) and Docker
+# Desktop (/host_mnt/c/..., /run/desktop/mnt/host/c/...) write it.
+MOUNTED_HOME = re.compile(
+    r"(?<![A-Za-z0-9_.)}~-])(?:(?:/run/desktop)?/mnt(?:/host)?|/host_mnt|/cygdrive)?"
+    r"/[A-Za-z]/Users/(\w[\w.-]*)",
+    re.IGNORECASE,
 )
+UNIX_HOME = re.compile(r"(?:/home|(?<![A-Za-z0-9_.)}~-])/Users)/(\w[\w.-]*)")
+# Undone before matching: JSON's `\/`, a written-out `\n`, `\r` or `\t` in front of a path, and the
+# compiler flags -I and -L joined to a path.
+ESCAPED_SLASH = re.compile(r"\\+/")
+ESCAPED_BREAK = re.compile(r"\\+[nrt](?=/|[A-Za-z](?:\\*:|\$))")
+PATH_FLAG = re.compile(r"(?<![A-Za-z0-9_])-[IL](?=/|[A-Za-z](?:\\*:|\$))")
 ROOT_HOME = re.compile(r"(?<![A-Za-z0-9_.)}~-])/root(?:/[A-Za-z0-9._-]+|(?![A-Za-z0-9_.-]))")
 ALLOWED_USERS = {"user", "users", "example", "runner", "public"}
 TOKEN = re.compile(
@@ -40,10 +54,24 @@ TOKEN = re.compile(
 )
 
 
-def is_text(path, data):
+def encodings(path, data):
+    """Return the encodings to scan a file with; none for a file skipped by its suffix."""
     if path.lower().endswith(BINARY_SUFFIXES):
-        return False
-    return b"\x00" not in data[:8192]
+        return ()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return ("utf-16",)
+    if b"\x00" not in data:
+        return ("utf-8",)
+    # NULs mean UTF-16 without a byte order mark, or a binary. Guessing which from the share of NULs
+    # misses real text, so read both byte orders. A NUL near the start still rules out UTF-8.
+    utf16 = ("utf-16-le", "utf-16-be")
+    return utf16 if b"\x00" in data[:8192] else ("utf-8", *utf16)
+
+
+def normalise(line):
+    """Undo the encodings that hide a path from the patterns."""
+    line = ESCAPED_SLASH.sub("/", unquote(line))
+    return PATH_FLAG.sub(" ", ESCAPED_BREAK.sub(" ", line))
 
 
 def _is_cidr_network(line, match):
@@ -62,38 +90,47 @@ def _is_cidr_network(line, match):
     return net.prefixlen < 32
 
 
+def scan_line(line):
+    """Yield (kind, matched text) for private data in one line, as it is written."""
+    for m in PRIVATE_IP.finditer(line):
+        ip = m.group(0)
+        if ip.startswith(DOC_IP_PREFIXES):
+            continue
+        if _is_cidr_network(line, m):
+            continue
+        yield "private IPv4 address", ip
+    win_spans = []
+    for pattern in (WINDOWS_HOME, MOUNTED_HOME):
+        for m in pattern.finditer(line):
+            win_spans.append(m.span())
+            if m.group(1).lower() not in ALLOWED_USERS:
+                yield "personal Windows home path", m.group(0)
+    for m in UNIX_HOME.finditer(line):
+        if any(ws <= m.start() and m.end() <= we for ws, we in win_spans):
+            continue
+        if m.group(1).lower() not in ALLOWED_USERS:
+            yield "personal home path", m.group(0)
+    for m in ROOT_HOME.finditer(line):
+        # Skip XML/HTML closing tags like </root>.
+        if (
+            m.group(0) == "/" + "root"
+            and m.start() > 0
+            and line[m.start() - 1] == "<"
+            and line[m.end():m.end() + 1] == ">"
+        ):
+            continue
+        yield "personal home path", m.group(0)
+    for m in TOKEN.finditer(line):
+        yield "credential-like token", m.group(0)[:8] + "..."
+
+
 def scan_text(text):
     """Yield (line number, kind, matched text) for private data in one file's text."""
     for lineno, line in enumerate(text.splitlines(), 1):
-        for m in PRIVATE_IP.finditer(line):
-            ip = m.group(0)
-            if ip.startswith(DOC_IP_PREFIXES):
-                continue
-            if _is_cidr_network(line, m):
-                continue
-            yield lineno, "private IPv4 address", ip
-        win_spans = []
-        for m in WINDOWS_HOME.finditer(line):
-            win_spans.append(m.span())
-            if m.group(1).lower() not in ALLOWED_USERS:
-                yield lineno, "personal Windows home path", m.group(0)
-        for m in UNIX_HOME.finditer(line):
-            if any(ws <= m.start() and m.end() <= we for ws, we in win_spans):
-                continue
-            if m.group(1).lower() not in ALLOWED_USERS:
-                yield lineno, "personal home path", m.group(0)
-        for m in ROOT_HOME.finditer(line):
-            # Skip XML/HTML closing tags like </root>.
-            if (
-                m.group(0) == "/" + "root"
-                and m.start() > 0
-                and line[m.start() - 1] == "<"
-                and line[m.end():m.end() + 1] == ">"
-            ):
-                continue
-            yield lineno, "personal home path", m.group(0)
-        for m in TOKEN.finditer(line):
-            yield lineno, "credential-like token", m.group(0)[:8] + "..."
+        # Both forms: undoing an encoding can also break a match (`%10.` or a user named `tj:`).
+        found = [*scan_line(line), *scan_line(normalise(line))]
+        for kind, match in dict.fromkeys(found):
+            yield lineno, kind, match
 
 
 def git_files():
@@ -120,10 +157,9 @@ def scan_paths(paths):
             continue
         with open(path, "rb") as fh:
             data = fh.read()
-        if not is_text(path, data):
-            continue
-        for lineno, kind, text in scan_text(data.decode("utf-8", "replace")):
-            findings.append((path, lineno, kind, text))
+        for encoding in encodings(path, data):
+            for lineno, kind, text in scan_text(data.decode(encoding, "replace")):
+                findings.append((path, lineno, kind, text))
     return findings
 
 
