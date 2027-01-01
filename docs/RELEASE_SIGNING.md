@@ -221,10 +221,19 @@ deploy key, make a new one instead of keeping a copy.
 
 Pull requests get none of them. The release dex check runs the same build steps
 with a throwaway key and a stand-in for the Unity export
-(`tool/make_standin_unity_export.sh`). It proves the R8 rules for our own
-classes, the keep rules for the vendor class names, the manifest merge and the
-MobSF gate. The real vendor code and `libglasses.so` are first built by the tag
-run. A failure there stops the release before anything is published.
+(`tool/make_standin_unity_export.sh`). It proves:
+
+- the keep rules for our own plugin classes, `UnityPlayer` and XREAL's
+  `GlassesInitProvider`;
+- that the app's manifest unexports the Unity and XREAL activities and removes
+  their launcher filters;
+- that our own code adds no high-severity MobSF finding.
+
+It does not prove the `com.viture` and `android.hardware.display` keep rules,
+the merge of the vendor AAR manifests, or anything about the real vendor code
+and `libglasses.so`. The tag run is the first to build those. A failure of its
+APK check or MobSF gate stops the release before anything is published, but the
+APK check does not test those two keep rules either.
 
 The alias is fixed to `wmr-companion` in the workflow. `key.properties` wins
 over the environment, so a tag build never picks up a local key.properties from

@@ -41,7 +41,10 @@ on:
       - 'tool/mobsf_scan.py'
       - 'tool/release_baseline.py'
       - 'tool/mobsf_jadx*.sh'
+      # The stand-in export has to satisfy the installer and the APK checker.
       - 'apps/wmr_companion_app/tool/make_standin_unity_export.sh'
+      - 'apps/wmr_companion_app/tool/install_unity_export.sh'
+      - 'apps/wmr_companion_app/tool/check_unified_apk.py'
       # Editing this workflow must exercise it.
       - '.github/workflows/release-dex-check.yml'
 

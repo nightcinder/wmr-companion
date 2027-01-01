@@ -9,8 +9,9 @@
 # runs unchanged on an APK built with it.
 #
 # It cannot show a problem that comes from the real vendor code, such as a class
-# that a new SDK version no longer finds. The tag build shows that, before
-# anything is published. Never publish an APK built with this export.
+# that a new SDK version no longer finds, and it does not prove the com.viture
+# and android.hardware.display keep rules. The tag build is the first with the
+# real vendor code. Never publish an APK built with this export.
 #
 #   tool/make_standin_unity_export.sh <new directory>
 #   tool/install_unity_export.sh unified <new directory>
@@ -82,8 +83,8 @@ java_class() {
   printf 'package %s;\n\npublic class %s%s {}\n' \
     "$package" "$name" "${2:+ extends $2}" > "$dir/$name.java"
 }
-# No app code names UnityPlayer, GlassesInitProvider or the display stub, so
-# only the -keep rules hold them in a release build.
+# No app code links UnityPlayer or GlassesInitProvider, so only the -keep rules
+# hold them in a release build.
 java_class com.unity3d.player.UnityPlayer
 java_class com.unity3d.player.UnityPlayerActivity android.app.Activity
 java_class ai.nreal.activitylife.NRXRActivity android.app.Activity
