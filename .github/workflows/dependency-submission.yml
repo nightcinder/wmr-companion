@@ -12,7 +12,7 @@ name: Dependency submission
 # listed.
 on:
   push:
-    branches: [main]
+    branches: [main, orch/onyx-182] # TEMPORARY: prove it before the merge
 
 permissions:
   contents: read
