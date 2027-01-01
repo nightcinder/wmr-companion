@@ -253,6 +253,15 @@ class PublicDataTests(unittest.TestCase):
                             ["personal Windows home path"],
                         )
 
+    def test_allowed_name_at_end_of_a_wide_file_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for encoding in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
+                with self.subTest(encoding=encoding):
+                    path = os.path.join(tmp, "wide.log")
+                    with open(path, "wb") as fh:
+                        fh.write("/home/runner".encode(encoding))
+                    self.assertEqual(check_public.scan_paths([path]), [])
+
     def test_data_right_after_another_script_fails(self):
         self.assertEqual(kinds("路径C:" + "\\Users\\alice"), ["personal Windows home path"])
         self.assertEqual(kinds("地址10.0." + "0.5"), ["private IPv4 address"])

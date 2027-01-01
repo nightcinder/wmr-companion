@@ -74,7 +74,9 @@ def decodings(data):
     # Aligned readings come first: a shifted one can lose line breaks, and with them line numbers.
     for start in (0, 1):
         for encoding in ("utf-16-le", "utf-16-be"):
-            yield data[start:].decode(encoding, "replace")
+            chunk = data[start:]
+            # As below: complete a last character, so `runner` is not read as `runne`.
+            yield (chunk + b"\0" * (len(chunk) % 2)).decode(encoding, "replace")
     # Every alignment. The padding completes a last character that a shifted start cuts off.
     for start in range(4):
         for encoding in ("utf-32-le", "utf-32-be"):
