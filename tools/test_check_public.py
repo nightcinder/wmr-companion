@@ -114,6 +114,8 @@ class PublicDataTests(unittest.TestCase):
             bs + "/mnt" + bs + "/c" + bs + "/Users" + bs + "/alice",
             "-I/c/Users" + "/alice/inc",
             "-L/mnt/c/Users" + "/alice/lib",
+            "-LC:" + bs + "Users" + bs + "alice" + bs + "lib",
+            "-IC:" + bs * 2 + "Users" + bs * 2 + "alice",
             "a" + bs + "nC:" + bs * 2 + "Users" + bs * 2 + "alice",
             "a" + bs + "n/mnt/c/Users" + "/alice",
             "/host_mnt/c/Users" + "/alice",
@@ -129,6 +131,10 @@ class PublicDataTests(unittest.TestCase):
         for sample in cases:
             with self.subTest(sample=sample):
                 self.assertEqual(kinds(sample), ["personal Windows home path"])
+
+    def test_matches_that_decoding_would_break_still_fail(self):
+        self.assertEqual(kinds("host=%10." + "0.0.5"), ["private IPv4 address"])
+        self.assertEqual(kinds("C:" + "\\Users\\tj: x"), ["personal Windows home path"])
 
     def test_wrapped_unix_home_fails(self):
         bs = "\\"
