@@ -8,7 +8,7 @@ Say which version or commit you tested, how to reproduce the problem and what an
 
 ## Supported versions
 
-Fixes go to `main` and into the next release. Older releases are not patched.
+Fixes go to `main` and ship with the next release. There are no maintenance branches for older releases.
 
 ## Scope
 
