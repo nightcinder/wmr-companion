@@ -154,8 +154,11 @@ For Raspberry Pi bridge update checks and pre-release installs, read [Bridge upd
 ## CI release: tag to downloadable APK 
 
 Pushing a `v*` tag runs one build job in `.github/workflows/ci.yml`; no local
-build is needed. It decodes the keystore, checks the APK with `apksigner`, and
-attaches the assets to that tag's GitHub Release. `release-checksums` then
+build is needed. Only an admin can create, move or delete a `v*` tag (ruleset
+`Release tags`). The job then waits until the owner approves it: open the run,
+select **Review deployments**, tick `release` and approve. A rejected run
+publishes nothing. After approval the job decodes the keystore, checks the APK
+with `apksigner`, and attaches the assets to that tag's GitHub Release. `release-checksums` then
 writes one `SHA256SUMS` covering the published APKs.
 
 CI publishes only the `unified` flavor. `base` remains buildable locally with
@@ -171,10 +174,10 @@ APK links a single `unityLibrary` carrying VITURE 0.9.0 and XREAL 3.1.0 and
 selects the vendor at runtime. The export is never committed to this repository
 or built in CI. It carries VITURE's plugin, so it is private: it must not be a
 release asset, a CI artifact or a cache entry here, and it travels only inside
-the APK ([VITURE_SDK.md](VITURE_SDK.md)). `release-unified` and the release dex
-check take it from `unity-export/1.4/` in the private repository
+the APK ([VITURE_SDK.md](VITURE_SDK.md)). `release-unified`
+takes it from `unity-export/1.4/` in the private repository
 `nightcinder/viture-sdk`, with the same read-only deploy key as `libglasses.so`,
-and refuse it unless the SHA-256 of the rebuilt `unityLibrary.zip` is
+and refuses it unless the SHA-256 of the rebuilt `unityLibrary.zip` is
 `da077615c7925a37fea7c41f8815ff2ff25e760b7c5c4be3c04f84a7467bfae3` (the 
 export, built from merge commit `35d8015` whose `packages/wmr_tracking_unity`
 subtree is identical to `main` at `94573b2`, graphics APIs pinned to
@@ -201,7 +204,7 @@ Then set `UNITY_EXPORT_VERSION` and `UNITY_EXPORT_SHA256` in
 build, clone that repository and run
 `cat unity-export/<version>/unityLibrary.zip.part-* > unityLibrary.zip`.
 
-Repository secrets (`Settings → Secrets and variables → Actions`):
+Secrets of the `release` environment (`Settings → Environments → release`):
 
 | Secret | Value |
 |---|---|
@@ -209,6 +212,19 @@ Repository secrets (`Settings → Secrets and variables → Actions`):
 | `WMR_RELEASE_STORE_PASSWORD` | keystore store password |
 | `WMR_RELEASE_KEY_PASSWORD` | key password from Paperclip `wmr-companion/release-key-password` |
 | `VITURE_SDK_DEPLOY_KEY` | private half of the read-only deploy key of `nightcinder/viture-sdk` ([VITURE_SDK.md](VITURE_SDK.md)) |
+
+The environment accepts only `v*` tags and has the owner as required reviewer.
+Do not add these four as repository secrets: any workflow on any branch can read
+a repository secret. GitHub cannot show a stored value again, so keep the
+keystore and both passwords in the [offline backup](#offline-backup). For the
+deploy key, make a new one instead of keeping a copy.
+
+Pull requests get none of them. The release dex check runs the same build steps
+with a throwaway key and a stand-in for the Unity export
+(`tool/make_standin_unity_export.sh`). It proves the R8 rules for our own
+classes, the keep rules for the vendor class names, the manifest merge and the
+MobSF gate. The real vendor code and `libglasses.so` are first built by the tag
+run. A failure there stops the release before anything is published.
 
 The alias is fixed to `wmr-companion` in the workflow. `key.properties` wins
 over the environment, so a tag build never picks up a local key.properties from

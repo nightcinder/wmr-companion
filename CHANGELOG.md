@@ -24,6 +24,11 @@ keeps its own changelog. This file records the release as a whole.
   container inside the job, before anything of it is published: a high-severity
   finding that the last release did not have stops it (ONYX-84). `libglasses.so`
   comes from a private repository through a read-only deploy key.
+- The release signing key and the VITURE deploy key are secrets of a `release`
+  environment that only a `v*` tag can use, after the owner approves the run.
+  Only admins can create `v*` tags. The release dex check on pull requests needs
+  no secret any more: it signs with a throwaway key and links a stand-in for the
+  Unity export, so the real vendor code is first built by the tag (ONYX-231).
 - The pinned Unity export now comes from the same private repository, not from a
   public release of this one: VITURE's licence allows it only inside the APK
   (ONYX-98).

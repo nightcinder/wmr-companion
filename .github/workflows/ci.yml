@@ -739,6 +739,9 @@ jobs:
     # (`v0.3.6-dryrun`) is handled by `release-notes-dryrun` and must never
     # build or publish.
     if: ${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-dryrun') }}
+    # The signing key and the VITURE deploy key are secrets of this environment.
+    # It accepts only `v*` tags, and the job waits until the owner approves it.
+    environment: release
     runs-on: ubuntu-latest
     # The export is 272 MB, the APK is hundreds of MB and MobSF scans two.
     timeout-minutes: 120

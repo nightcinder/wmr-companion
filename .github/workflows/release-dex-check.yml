@@ -2,10 +2,16 @@ name: Release dex check
 
 # ONY-782: an R8 `-keep` rule can only be proved on a minified unified APK.
 # `release-unified` is tag-gated, so a PR touching the R8 rules or a JNI path
-# had no artifact that proved the keep rules hold. This builds the same release
-# APK as `release-unified`, runs the APK checker on it, keeps the APK as
-# evidence and puts it through the same MobSF gate. It is the rehearsal of the
-# release path: it is not a required check and publishes no release.
+# had no artifact that proved the keep rules hold. This runs the build steps of
+# `release-unified`, runs the APK checker on the APK, keeps the APK as evidence
+# and puts it through the same MobSF gate. It is the rehearsal of the release
+# path: it is not a required check and publishes no release.
+#
+# It uses no secret. The signing key and the deploy key of the private VITURE
+# SDK repository are in the `release` environment, which only a `v*` tag can
+# use. So the APK is signed with a throwaway key and links a stand-in for the
+# Unity export (apps/wmr_companion_app/tool/make_standin_unity_export.sh). The
+# real vendor code is first built by the tag, before anything is published.
 #
 # It lives in its own workflow so the path filter covers exactly what it needs:
 # editing `ci.yml` (jobs that this one does not run) does not pay for a full
@@ -35,6 +41,7 @@ on:
       - 'tool/mobsf_scan.py'
       - 'tool/release_baseline.py'
       - 'tool/mobsf_jadx*.sh'
+      - 'apps/wmr_companion_app/tool/make_standin_unity_export.sh'
       # Editing this workflow must exercise it.
       - '.github/workflows/release-dex-check.yml'
 
@@ -49,12 +56,6 @@ permissions:
 
 jobs:
   release-dex-check:
-    # Same-repo pull requests only: the job needs the release keystore and the
-    # deploy key of the private VITURE SDK repository, and a fork run gets
-    # neither. Dependabot runs get no Actions secrets either.
-    if: >-
-      github.event.pull_request.head.repo.full_name == github.repository
-      && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -63,13 +64,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Build the signed unified APK
+      - name: Build a rehearsal of the unified APK
         uses: ./.github/actions/unified-apk
         with:
-          viture-deploy-key: ${{ secrets.VITURE_SDK_DEPLOY_KEY }}
-          keystore-base64: ${{ secrets.WMR_RELEASE_KEYSTORE_BASE64 }}
-          store-password: ${{ secrets.WMR_RELEASE_STORE_PASSWORD }}
-          key-password: ${{ secrets.WMR_RELEASE_KEY_PASSWORD }}
+          rehearsal: 'true'
 
       - uses: actions/upload-artifact@v7
         with:

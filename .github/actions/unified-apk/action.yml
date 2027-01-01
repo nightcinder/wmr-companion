@@ -2,7 +2,11 @@ name: Build the unified release APK
 description: >-
   Builds and checks the signed unified arm64-v8a APK on a GitHub-hosted runner.
   `release-unified` and the release dex check both use it, so a pull request
-  exercises the same build a tag publishes.
+  exercises the same build steps as a tag.
+
+  With `rehearsal: 'true'` it needs no secret: it signs with a key made in the
+  job and links a stand-in for the Unity export. Such an APK must never be
+  published.
 
   The VITURE `libglasses.so` and the Unity export come from the private
   repository nightcinder/viture-sdk. VITURE's licence allows them only inside the
@@ -10,18 +14,21 @@ description: >-
   read-only, because Gradle's caches hold copies of the native libraries.
 
 inputs:
+  rehearsal:
+    description: "'true' builds with a throwaway key and a stand-in Unity export"
+    default: 'false'
   viture-deploy-key:
-    description: Read-only SSH deploy key of nightcinder/viture-sdk
-    required: true
+    description: Read-only SSH deploy key of nightcinder/viture-sdk. Not for a rehearsal.
+    default: ''
   keystore-base64:
-    description: The release keystore, base64
-    required: true
+    description: The release keystore, base64. Not for a rehearsal.
+    default: ''
   store-password:
-    description: Release keystore password
-    required: true
+    description: Release keystore password. Not for a rehearsal.
+    default: ''
   key-password:
-    description: Release key password
-    required: true
+    description: Release key password. Not for a rehearsal.
+    default: ''
 
 runs:
   using: composite
@@ -87,7 +94,28 @@ runs:
         echo "f0fbc70a916dbe0b87e9162ddee6b9fd768696354d9cd3cd0e7f9ddd90f6f1dc  assets/monado/wmr_config_key.bin" \
           | sha256sum --check --strict
 
+    - name: Make a throwaway signing key
+      id: throwaway
+      if: ${{ inputs.rehearsal == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        umask 077
+        STORE_PASSWORD="$(openssl rand -hex 24)"
+        export STORE_PASSWORD
+        echo "::add-mask::$STORE_PASSWORD"
+        keystore=apps/wmr_companion_app/android/wmr-release.keystore
+        keytool -genkeypair -keystore "$keystore" -storetype JKS \
+          -storepass:env STORE_PASSWORD -keypass:env STORE_PASSWORD \
+          -alias wmr-companion -keyalg RSA -keysize 4096 -sigalg SHA256withRSA \
+          -validity 30 -dname 'CN=WMR Companion rehearsal'
+        cert="$(keytool -exportcert -keystore "$keystore" -alias wmr-companion \
+          -storepass:env STORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+        echo "password=$STORE_PASSWORD" >> "$GITHUB_OUTPUT"
+        echo "cert=$cert" >> "$GITHUB_OUTPUT"
+
     - name: Decode release keystore
+      if: ${{ inputs.rehearsal != 'true' }}
       shell: bash
       env:
         KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
@@ -109,6 +137,7 @@ runs:
     # fetches only the two directories used here. Both files are pinned by
     # digest, and the clone and the key are gone before the build starts.
     - name: Fetch the VITURE C SDK and the approved Unity export
+      if: ${{ inputs.rehearsal != 'true' }}
       shell: bash
       env:
         DEPLOY_KEY: ${{ inputs.viture-deploy-key }}
@@ -154,11 +183,24 @@ runs:
     # ONY-802 displayless hand path. A stale or mono export fails here, before
     # the long build rather than in the published APK.
     - name: Check the export carries both vendors and the VITURE stereo path
+      if: ${{ inputs.rehearsal != 'true' }}
       shell: bash
       working-directory: apps/wmr_companion_app
       run: python3 tool/check_unity_export.py "$RUNNER_TEMP/unity-export/unityLibrary.zip"
 
+    # The VITURE SDK and the export stay out of reach of a pull request. The
+    # stand-in has no vendor code, only the names the APK check looks for.
+    - name: Install a stand-in for the Unity export
+      if: ${{ inputs.rehearsal == 'true' }}
+      shell: bash
+      working-directory: apps/wmr_companion_app
+      run: |
+        tool/make_standin_unity_export.sh "$RUNNER_TEMP/unity-export"
+        tool/install_unity_export.sh unified "$RUNNER_TEMP/unity-export"
+        rm -rf "$RUNNER_TEMP/unity-export"
+
     - name: Install the export as the unified unityLibrary
+      if: ${{ inputs.rehearsal != 'true' }}
       shell: bash
       working-directory: apps/wmr_companion_app
       run: |
@@ -173,30 +215,39 @@ runs:
       working-directory: apps/wmr_companion_app
       env:
         WMR_RELEASE_STORE_FILE: ../wmr-release.keystore
-        WMR_RELEASE_STORE_PASSWORD: ${{ inputs.store-password }}
+        WMR_RELEASE_STORE_PASSWORD: ${{ inputs.rehearsal == 'true' && steps.throwaway.outputs.password || inputs.store-password }}
         WMR_RELEASE_KEY_ALIAS: wmr-companion
-        WMR_RELEASE_KEY_PASSWORD: ${{ inputs.key-password }}
+        WMR_RELEASE_KEY_PASSWORD: ${{ inputs.rehearsal == 'true' && steps.throwaway.outputs.password || inputs.key-password }}
       run: >-
         tool/build_flavor.sh unified --release --split-per-abi
         --target-platform android-arm64
 
     # Both Unity runtimes, their hand tracking libraries, the Monado config key
-    # and the pinned libglasses.so are packaged in the APK.
+    # and, in a release, the pinned libglasses.so are packaged in the APK.
     - name: Check the unified APK
       shell: bash
       working-directory: apps/wmr_companion_app
+      env:
+        REHEARSAL: ${{ inputs.rehearsal }}
       run: |
         set -euo pipefail
         apk=build/app/outputs/flutter-apk/app-arm64-v8a-unified-release.apk
+        if [ "$REHEARSAL" = true ]; then
+          python3 tool/check_unified_apk.py "$apk"
+          exit 0
+        fi
         python3 tool/check_unified_apk.py "$apk" --require-lib lib/arm64-v8a/libglasses.so
         digest="$(unzip -p "$apk" lib/arm64-v8a/libglasses.so | sha256sum | cut -d' ' -f1)"
         test "$digest" = "8ac615769b76cfe6fa05354b73048117f3d6ba2f54fef5b6ea6b128cbb2eb0a3" \
           || { echo "::error::the libglasses.so in the APK is not the pinned 2.4.1 build"; exit 1; }
         echo "libglasses.so in the APK matches the pinned 2.4.1 build."
 
-    - name: Verify the APK is signed with the project key
+    - name: Verify the APK is signed with the expected key
       shell: bash
       working-directory: apps/wmr_companion_app
+      env:
+        # The project key, or the key this rehearsal made.
+        EXPECTED_CERT: ${{ inputs.rehearsal == 'true' && steps.throwaway.outputs.cert || 'bdaa32b51ad3afd267d0f80f28a473b85319f8c37e26289cf1dc1ff7cfaae256' }}
       run: |
         set -euo pipefail
         apk=build/app/outputs/flutter-apk/app-arm64-v8a-unified-release.apk
@@ -215,8 +266,8 @@ runs:
           echo "::error::$apk has no CN=WMR Companion signer"
           exit 1
         fi
-        if ! grep -qi 'bdaa32b51ad3afd267d0f80f28a473b85319f8c37e26289cf1dc1ff7cfaae256' <<<"$certs"; then
-          echo "::error::$apk certificate SHA-256 does not match the documented key"
+        if ! grep -qi "$EXPECTED_CERT" <<<"$certs"; then
+          echo "::error::$apk certificate SHA-256 is not $EXPECTED_CERT"
           exit 1
         fi
 

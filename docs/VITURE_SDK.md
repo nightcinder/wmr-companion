@@ -16,15 +16,15 @@ into it; without it those steps report `sdkUnavailable`.
 
 The binary and its `LICENSE` / `NOTICE` are not in this repository. They are in
 the private repository `nightcinder/viture-sdk`, under `2.4.1/`. CI reads it
-with a read-only deploy key, the Actions secret `VITURE_SDK_DEPLOY_KEY`.
+with a read-only deploy key, the secret `VITURE_SDK_DEPLOY_KEY` of the `release`
+environment. Only a `v*` tag that the owner approves can use it.
 
 The Unity export carries VITURE's Unity plugin, so the same repository holds it,
 under `unity-export/<version>/`, split into parts
 ([RELEASE_SIGNING.md](RELEASE_SIGNING.md)).
 
-`.github/actions/unified-apk` (used by `release-unified` and the release dex
-check) clones only the two directories it needs, checks the size and digest of
-`libglasses.so`, copies it into
+`.github/actions/unified-apk`, as `release-unified` runs it, clones only the
+two directories it needs, checks the size and digest of `libglasses.so`, copies it into
 `apps/wmr_companion_app/android/app/src/main/jniLibs/arm64-v8a/`, rebuilds and
 checks `unityLibrary.zip` outside the checkout, and deletes the clone and the
 key. It fails the job if the file is missing or different. The
@@ -34,8 +34,8 @@ The repository is public, so its logs, artifacts and caches are readable by
 others. The build keeps the Gradle cache read-only (Gradle's caches hold copies
 of native libraries), and the MobSF gate uploads only finding titles, the native
 library inventory and its diff (MobSF's full report quotes strings from the
-libraries). Pull requests from forks get no
-secrets and skip the release dex check.
+libraries). Pull requests never get the SDK: the release dex check builds with a
+stand-in that has no vendor code.
 
 ## Licence conditions
 
