@@ -182,12 +182,15 @@ class PublicDataTests(unittest.TestCase):
                         [(2, "personal Windows home path")],
                     )
 
-    def test_binary_files_are_still_skipped(self):
-        path = "/home/" + "alice"
+    def test_text_in_files_with_nul_bytes_is_scanned(self):
+        path = "C:" + "\\Users\\alice"
         cases = {
-            "data.bin": b"\x7fELF" + b"\x00" * 64 + path.encode(),
-            "ints.bin": b"\x01\x00\x00\x00" * 64 + path.encode(),
-            "image.png": codecs.BOM_UTF16_LE + path.encode("utf-16-le"),
+            "stray-nul": b"\x00\n" + path.encode(),
+            "appended-even": b"log!\n" + b" " + path.encode("utf-16-le"),
+            "appended-odd": b"log\n\n" + b"" + path.encode("utf-16-le"),
+            "then-utf8": codecs.BOM_UTF16_LE + "log\n".encode("utf-16-le") + path.encode(),
+            "utf32-bom": codecs.BOM_UTF32_LE + path.encode("utf-32-le"),
+            "utf32-be": path.encode("utf-32-be"),
         }
         with tempfile.TemporaryDirectory() as tmp:
             for name, data in cases.items():
@@ -195,7 +198,77 @@ class PublicDataTests(unittest.TestCase):
                     target = os.path.join(tmp, name)
                     with open(target, "wb") as fh:
                         fh.write(data)
-                    self.assertEqual(check_public.scan_paths([target]), [])
+                    self.assertEqual(
+                        [kind for _, _, kind, _ in check_public.scan_paths([target])],
+                        ["personal Windows home path"],
+                    )
+
+    def test_binary_suffix_is_still_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "image.png")
+            with open(target, "wb") as fh:
+                fh.write(("/home/" + "alice").encode())
+            self.assertEqual(check_public.scan_paths([target]), [])
+
+    def test_symlink_target_is_scanned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link = os.path.join(tmp, "link")
+            os.symlink("/home/" + "alice/missing", link)
+            self.assertEqual(
+                [kind for _, _, kind, _ in check_public.scan_paths([link])],
+                ["personal home path"],
+            )
+
+    def test_wsl_share_home_fails(self):
+        bs = "\\"
+        for host in ("wsl$", "wsl.localhost"):
+            sample = bs.join(("", "", host, "Ubuntu", "home", "alice"))
+            with self.subTest(host=host):
+                self.assertEqual(kinds(sample), ["personal Windows home path"])
+
+    def test_wsl_share_root_home_and_escaped_dollar_fail(self):
+        bs = "\\"
+        cases = (
+            bs.join(("", "", "wsl$", "Ubuntu", "root", ".ssh")),
+            "//wsl.localhost/Ubuntu/" + "root/.ssh",
+            bs.join(("", "", "wsl$", "Ubuntu", "root.")),
+            bs.join(("", "", "", "", "wsl" + bs + "$", "Ubuntu", "home", "alice")),
+        )
+        for sample in cases:
+            with self.subTest(sample=sample):
+                self.assertEqual(kinds(sample), ["personal Windows home path"])
+        self.assertEqual(kinds(bs.join(("", "", "wsl$", "Ubuntu", "rootfs"))), [])
+
+    def test_utf32_appended_at_any_offset_is_scanned(self):
+        text = "C:" + "\\Users\\alice"
+        with tempfile.TemporaryDirectory() as tmp:
+            for encoding in ("utf-32-le", "utf-32-be"):
+                for prefix in (b"log\n", b"log\n ", b"log\n  ", b"log\n   "):
+                    with self.subTest(encoding=encoding, prefix=prefix):
+                        path = os.path.join(tmp, "mixed.log")
+                        with open(path, "wb") as fh:
+                            fh.write(prefix + text.encode(encoding))
+                        self.assertEqual(
+                            [kind for _, _, kind, _ in check_public.scan_paths([path])],
+                            ["personal Windows home path"],
+                        )
+
+    def test_allowed_name_at_end_of_a_wide_file_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for encoding in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
+                with self.subTest(encoding=encoding):
+                    path = os.path.join(tmp, "wide.log")
+                    with open(path, "wb") as fh:
+                        fh.write("/home/runner".encode(encoding))
+                    self.assertEqual(check_public.scan_paths([path]), [])
+
+    def test_data_right_after_another_script_fails(self):
+        self.assertEqual(kinds("路径C:" + "\\Users\\alice"), ["personal Windows home path"])
+        self.assertEqual(kinds("地址10.0." + "0.5"), ["private IPv4 address"])
+
+    def test_repeats_on_one_line_all_count(self):
+        ip = "10.0." + "0.5"
+        self.assertEqual(kinds(ip + " " + ip), ["private IPv4 address"] * 2)
 
     def test_macos_home_fails(self):
         self.assertIn("personal home path", kinds("/Users/" + "alice/config.json"))
