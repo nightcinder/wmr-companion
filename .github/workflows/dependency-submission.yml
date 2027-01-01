@@ -1,0 +1,76 @@
+name: Dependency submission
+
+# GitHub's dependency graph cannot read Gradle build files, so without this the
+# Gradle dependencies get no Dependabot alerts (ONYX-182). It runs on `main`
+# only, never on a pull request.
+#
+# Resolving the graph runs the Gradle build scripts and their plugins, so that
+# job has a read-only token. Only `submit` may write, and it runs none of this
+# repository's code: it uploads the graph files that `graph` saved.
+#
+# The Unity export is not here (it is private), so its dependencies are not
+# listed.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-submission-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  graph:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The two independent Gradle builds, as in dependabot.yml. Each gets its
+        # own snapshot, keyed on these values.
+        include:
+          - project: apps/wmr_companion_app
+            config-args: --flavor unified
+          - project: example
+            config-args: ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: ./.github/actions/flutter-setup
+
+      - run: flutter pub get
+
+      # `gradlew` and `local.properties` are gitignored; the Flutter tool writes
+      # them and returns before building anything.
+      - name: Generate the Gradle wrapper
+        working-directory: ${{ matrix.project }}
+        run: flutter build apk --config-only --debug ${{ matrix.config-args }}
+
+      # Read-only cache: `android-flavors-build` is the single writer.
+      - uses: gradle/actions/dependency-submission@v6
+        with:
+          build-root-directory: ${{ matrix.project }}/android
+          dependency-graph: generate-and-upload
+          cache-read-only: true
+          artifact-retention-days: 1
+
+  submit:
+    needs: graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: gradle/actions/dependency-submission@v6
+        with:
+          dependency-graph: download-and-submit
+          cache-disabled: true

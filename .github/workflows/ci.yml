@@ -137,6 +137,9 @@ jobs:
       # assets, no network and no release.
       - name: Release-notes generator tests
         run: python3 -m unittest -v tool/test_release_notes.py
+      # The release's "builds passed" step, against a fake `gh`.
+      - name: Release CI gate tests
+        run: python3 -m unittest -v tool/test_release_ci_gate.py
       # Same for the export checker: synthetic unityLibrary zips, no 272 MB
       # artifact and no Unity install.
       - name: Unity export checker tests
@@ -235,6 +238,9 @@ jobs:
     # The suites are independent, so they run concurrently here instead of as
     # twelve sequential steps: on a four-core runner the wall clock is roughly
     # the longest suite plus a little contention, not their sum.
+    #
+    # Gates 7 and 8 without hardware run here, as wmr_tracking's
+    # test/gate7_clock_replay_test.dart and gate8_fallback_quality_test.dart.
     needs: changes
     if: ${{ (needs.changes.outputs.app_code == 'true' || github.ref == 'refs/heads/main') && !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
@@ -307,59 +313,6 @@ jobs:
       - name: XR adapter contract harness
         working-directory: packages/wmr_tracking
         run: dart run tool/xr_contract_harness.dart
-
-  gate7-clock-replay:
-    # Tag pushes build only the release job; these gates run on branches/PRs.
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/flutter-setup
-
-      - run: flutter pub get
-
-      # Gate 7 without hardware: a recorded controller capture plus a
-      # synthetic head trace through SourceClockAligner. The good fixture must
-      # pass; drift, gap and out-of-window must fail with their named reasons.
-      - name: Gate 7 clock replay
-        working-directory: packages/wmr_tracking
-        run: |
-          dart run tool/gate7_clock_replay.dart --fixture tool/fixtures/gate7/stable_offset.json
-          for f in drift gap out_of_window; do
-            code=0
-            dart run tool/gate7_clock_replay.dart --fixture "tool/fixtures/gate7/$f.json" || code=$?
-            if [ "$code" -ne 1 ]; then
-              echo "gate7: $f expected exit 1, got $code" >&2
-              exit 1
-            fi
-          done
-
-  gate8-fallback-quality:
-    # Tag pushes build only the release job; these gates run on branches/PRs.
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/flutter-setup
-
-      - run: flutter pub get
-
-      # Gate 8 without hardware: a synthetic nod/walk trace through the
-      # headRelative fallback must drift (EXPECTED-FAIL), while a rigid
-      # head-local control must stay near zero (PASS).
-      - name: Gate 8 fallback quality
-        working-directory: packages/wmr_tracking
-        run: dart run tool/gate8_fallback_quality.dart
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: gate8-fallback-quality
-          path: packages/wmr_tracking/build/gate8/fallback_quality.json
-          retention-days: 14
 
   android-flavors:
     # Required context. Reports green only when the path filter ran and every
@@ -744,9 +697,39 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: write
+      # To read the jobs of the `main` run of the tagged commit.
+      actions: read
     env:
       VERSION: ${{ github.ref_name }}
     steps:
+      # A tag does not run the test jobs, so the release relies on the run that
+      # the push to `main` made for this commit. It reads that run's jobs, not
+      # the commit's check runs: the tag's own run adds skipped `build` and
+      # `android-flavors` checks to the same commit. A run that is still going,
+      # failed or was cancelled by a newer push stops the release; get it green
+      # and re-run this job. tool/test_release_ci_gate.py runs this script.
+      - name: Refuse a commit whose builds did not pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
+            --jq '.workflow_runs[0].id // empty')"
+          if [ -z "$run" ]; then
+            echo "::error::No CI run of a push to main exists for $GITHUB_SHA; refusing to publish a release."
+            exit 1
+          fi
+          jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | "\(.name)=\(.conclusion)"')"
+          failed=0
+          for name in build android-flavors ios; do
+            if ! grep -qxF "$name=success" <<<"$jobs"; then
+              echo "::error::$name did not succeed on $GITHUB_SHA (CI run $run: $(grep "^$name=" <<<"$jobs" || echo "$name is missing")); refusing to publish a release."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
       # The ancestry guard below compares the tagged commit with origin/main;
       # the default depth-1 checkout has no history to compare against.
       - uses: actions/checkout@v7
