@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 import 'package:wmr_companion/testing.dart';
 import 'package:wmr_companion/wmr_companion.dart';
@@ -811,6 +812,80 @@ class _FailingSwitchBle extends FakeTransport {
   }
 }
 
+/// An in-memory daemon socket: no real I/O, so `fakeAsync` owns every timer.
+class _FakePiSocket extends Stream<dynamic> implements WebSocket {
+  _FakePiSocket() {
+    _toClient.add(_hello(_bridgeId));
+  }
+
+  final _toClient = StreamController<dynamic>();
+
+  /// Replies to `ping`s unless cleared, like [_LoopbackPi.answerPings].
+  bool answerPings = true;
+  int pongs = 0;
+
+  @override
+  int readyState = WebSocket.open;
+
+  @override
+  int? get closeCode => null;
+
+  @override
+  String? get closeReason => null;
+
+  @override
+  StreamSubscription<dynamic> listen(
+    void Function(dynamic)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _toClient.stream.listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+
+  @override
+  void add(dynamic data) {
+    final message = jsonDecode(data as String) as Map<String, Object?>;
+    if (message['type'] != 'ping' || !answerPings) return;
+    pongs++;
+    _toClient.add(
+      jsonEncode({
+        'type': 'pong',
+        'id': message['id'],
+        't': message['t'],
+        'serverTimeUs': 0,
+      }),
+    );
+  }
+
+  @override
+  Future<void> close([int? code, String? reason]) async {
+    readyState = WebSocket.closed;
+    unawaited(_toClient.close());
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+String _hello(String bridgeId) => jsonEncode({
+  'type': 'hello',
+  'protocol': 1,
+  'transport': 'wifi',
+  'device': 'wmr-pi',
+  'version': '0.2.4',
+  'hostname': 'pi',
+  'bridge_id': bridgeId,
+  'authRequired': false,
+  'streams': ['raw', 'decoded', 'batched'],
+  'recordSize': 56,
+  'batchMax': 9,
+  'fragmentCapacity': 244,
+});
+
 /// A loopback WebSocket daemon that says `hello` and answers liveness
 /// `ping`s on a configurable delay — or stops answering, like a Pi whose TCP
 /// peer vanished while the socket stayed open.
@@ -838,34 +913,28 @@ class _LoopbackPi {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final pi = _LoopbackPi._(server);
     server.listen((request) async {
-      final ws = await WebSocketTransformer.upgrade(
-        request,
-        protocolSelector: (protocols) =>
-            protocols.contains('wmr-wifi-v1') ? 'wmr-wifi-v1' : null,
-        compression: CompressionOptions.compressionOff,
-      );
+      final WebSocket ws;
+      try {
+        ws = await WebSocketTransformer.upgrade(
+          request,
+          protocolSelector: (protocols) =>
+              protocols.contains('wmr-wifi-v1') ? 'wmr-wifi-v1' : null,
+          compression: CompressionOptions.compressionOff,
+        );
+      } on Object catch (_) {
+        // A redial can still be upgrading when teardown closes the dialler and
+        // force-closes this server. `dart:_http` then fails a null check
+        // inside `upgrade`, which would fail the test that just finished.
+        if (pi._stopped) return;
+        rethrow;
+      }
       // Keep reading so the socket is drained.
       ws.listen(
         (dynamic data) => pi._onMessage(ws, data),
         onError: (Object _) {},
         onDone: () {},
       );
-      ws.add(
-        jsonEncode({
-          'type': 'hello',
-          'protocol': 1,
-          'transport': 'wifi',
-          'device': 'wmr-pi',
-          'version': '0.2.4',
-          'hostname': 'pi',
-          'bridge_id': bridgeId,
-          'authRequired': false,
-          'streams': ['raw', 'decoded', 'batched'],
-          'recordSize': 56,
-          'batchMax': 9,
-          'fragmentCapacity': 244,
-        }),
-      );
+      ws.add(_hello(bridgeId));
     });
     return pi;
   }
@@ -2106,85 +2175,97 @@ void main() {
     expect(received.last.value, [3]);
   });
 
-  test(
-    'a peer that answers and then goes silent stalls within 1500 ms',
-    () async {
-      final pi = await _LoopbackPi.start(bridgeId: _bridgeId);
-      addTearDown(pi.stop);
+  test('a peer that answers and then goes silent stalls within 1500 ms', () async {
+    // Fake time and an in-memory socket: the budget is checked against the
+    // detector's own timers, so a loaded runner cannot stretch it.
+    final time = FakeAsync();
+    Future<void> elapse(Duration duration) async {
+      time.elapse(duration);
+      // Some SDK futures complete on the real event loop, which fake time does
+      // not run. Yield to it, then run what it woke.
+      for (var turn = 0; turn < 20; turn++) {
+        await Future<void>.delayed(Duration.zero);
+        // Runs the queued microtasks and any zero-length timer they started.
+        time.elapse(Duration.zero);
+      }
+    }
+
+    // Only the first dial gets a daemon. The peer has vanished by the time of
+    // the redial after the failover, so that one is refused.
+    final peers = <_FakePiSocket>[];
+    late final CompositeBleTransport transport;
+    // Built and started inside the fake zone, so that its timers are fake.
+    time.run((_) {
       final tcpLink = WmrWsTransport(
         endpoints: [
           WmrWsEndpoint(
             host: '127.0.0.1',
-            port: pi.port,
+            port: 8765,
             deviceId: _tcpDeviceId,
             bridgeId: _bridgeId,
           ),
         ],
+        connector: (_) async {
+          if (peers.isNotEmpty) throw const SocketException('unreachable');
+          final peer = _FakePiSocket();
+          peers.add(peer);
+          return peer;
+        },
       );
-      final transport = CompositeBleTransport(
+      transport = CompositeBleTransport(
         tcp: tcpLink,
         ble: ble,
         upgradeInterval: const Duration(hours: 1),
       );
-      addTearDown(transport.dispose);
-
-      await transport.scan().toList();
-      await transport.connect(_tcpDeviceId);
-      expect(transport.activeLegFor(_tcpDeviceId), CompositeLeg.tcp);
-
-      // The link is healthy first: at least two probes were answered.
-      await _waitFor(
-        () => pi.pongAt.length >= 2,
-        reason: 'the liveness probes were not answered before the silence',
+      unawaited(
+        transport.scan().toList().then((_) => transport.connect(_tcpDeviceId)),
       );
+    });
+    addTearDown(() async {
+      time.run((_) => unawaited(transport.dispose()));
+      await elapse(Duration.zero);
+    });
+    Object? stallMark() =>
+        transport.linkTimelineFor(_tcpDeviceId)!['stall_detected_us'];
 
-      // Silence the peer right after one more pong, so the stall's budget
-      // is measured from the last answer the link gave.
-      final answered = pi.pongAt.length;
-      await _waitFor(
-        () => pi.pongAt.length > answered,
-        timeout: const Duration(seconds: 2),
-        reason: 'no further probe was answered',
-      );
-      pi.answerPings = false;
-      final silentAtUs = transport.clock.nowUs;
-      await _waitFor(
-        () =>
-            transport.linkTimelineFor(_tcpDeviceId)!['stall_detected_us'] !=
-            null,
-        timeout: const Duration(seconds: 3),
-        reason: 'the silent peer was not detected as a stall',
-      );
+    await elapse(Duration.zero);
+    expect(transport.activeLegFor(_tcpDeviceId), CompositeLeg.tcp);
 
-      // The detector defaults are a 500 ms interval and a 1000 ms deadline,
-      // so the stall lands within 1500 ms of the last pong the peer sent;
-      // the slack left above that budget is the event loop's timer
-      // lateness.
-      final stallUs =
-          transport.linkTimelineFor(_tcpDeviceId)!['stall_detected_us']! as int;
-      expect(
-        stallUs - silentAtUs,
-        lessThanOrEqualTo(1550000),
-        reason: 'the stall outlived the 1500 ms liveness budget',
-      );
+    // The detector defaults are a 500 ms interval and a 1000 ms deadline.
+    // The link is healthy first: three probes are answered, the last one
+    // right now.
+    for (var pong = 1; pong <= 3; pong++) {
+      await elapse(const Duration(milliseconds: 500));
+      expect(peers.single.pongs, pong);
+    }
+    expect(stallMark(), isNull);
+    peers.single.answerPings = false;
 
-      await _waitFor(
-        () => transport.activeLegFor(_tcpDeviceId) == CompositeLeg.ble,
-        reason: 'the silent peer did not fail over to BLE',
-      );
+    await elapse(const Duration(milliseconds: 1499));
+    expect(stallMark(), isNull, reason: 'the stall came before its deadline');
+    await elapse(const Duration(milliseconds: 1));
+    expect(
+      stallMark(),
+      isNotNull,
+      reason: 'the stall outlived the 1500 ms liveness budget',
+    );
+    expect(
+      transport.activeLegFor(_tcpDeviceId),
+      CompositeLeg.ble,
+      reason: 'the silent peer did not fail over to BLE',
+    );
 
-      // The stall episode is recorded: its marks name the detection and the
-      // failover it began. It is still the most recent episode, so the
-      // history behind it is empty.
-      final marks = transport.linkTimelineFor(_tcpDeviceId)!;
-      final stall = marks['stall_detected_us']! as int;
-      final begin = marks['failover_begin_us']! as int;
-      final end = marks['failover_end_us']! as int;
-      expect(begin, greaterThanOrEqualTo(stall));
-      expect(end, greaterThanOrEqualTo(begin));
-      expect(marks['episodes']! as List, isEmpty);
-    },
-  );
+    // The stall episode is recorded: its marks name the detection and the
+    // failover it began. It is still the most recent episode, so the history
+    // behind it is empty.
+    final marks = transport.linkTimelineFor(_tcpDeviceId)!;
+    final stall = marks['stall_detected_us']! as int;
+    final begin = marks['failover_begin_us']! as int;
+    final end = marks['failover_end_us']! as int;
+    expect(begin, greaterThanOrEqualTo(stall));
+    expect(end, greaterThanOrEqualTo(begin));
+    expect(marks['episodes']! as List, isEmpty);
+  });
 
   test('a pong just inside the deadline never fails over', () async {
     final pi = await _LoopbackPi.start(bridgeId: _bridgeId);
