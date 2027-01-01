@@ -100,6 +100,8 @@ public enum WMRConstants {
     public static let configHeaderSize: Int = 16
     public static let configCursorSize: Int = 5
     public static let configWindowMax: Int = 496
+    /// Hard upper bound on a whole config block (firmware `WMR_CFG_MAX_BLOCK`).
+    public static let configMaxBlock: Int = 16384
     public static let configKeySize: Int = 1024
     public static let configSkipBytes: Int = 2
 

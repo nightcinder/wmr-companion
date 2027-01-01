@@ -5,6 +5,21 @@ keeps its own changelog. This file records the release as a whole.
 
 ## Unreleased
 
+- `wmr_core`: bound FF13 config reads to the firmware's 16 KiB
+  `WMR_CFG_MAX_BLOCK` (16384 bytes). The Dart parser rejects an oversized
+  `total_len` with `ConfigParseError.totalTooLarge`, and `ConfigClient`
+  validates a READY first window (offset 0, bounded positive total, and
+  exactly `min(total_len, 496)` data bytes) before allocating the blob,
+  returning `ConfigReadFailure.inconsistent` for malformed windows. The Swift
+  `WMRCompanionKit` parser and calibration reader enforce the same limit and
+  window shape. Host-tested Dart; Swift tests not run here.
+- `wmr_ble`: concurrent `connect` calls for one device coalesce onto a single
+  in-flight setup, and a queued duplicate setup never replaces or disconnects
+  an already-ready session. The in-flight attempt is checked before the ready
+  session so a caller during stream setup observes the attempt's outcome.
+  Disconnect, link loss and radio off stop new callers from joining a doomed
+  attempt, while a separate marker keeps `subscribe` behaviour during setup
+  unchanged.
 - Releases build on GitHub-hosted runners. A tag is now scanned by MobSF, in a
   container inside the job, before anything of it is published: a high-severity
   finding that the last release did not have stops it (ONYX-84). `libglasses.so`
@@ -48,6 +63,14 @@ keeps its own changelog. This file records the release as a whole.
 - `DroidDeckXrSink` and `DroidDeckOutput` enforce strictly increasing
   per-hand `sampleTimeNs` across FF14 batches, idle hands, 250 ms staleness
   clamping, transport clock switches, and stream restarts (ONY-1854).
+- App updater: update checks and APK downloads are now bounded. Release and
+  checksum documents have an 8 s overall deadline. The APK download has a 30 s
+  deadline for response headers and a 30 s body stall timeout between chunks,
+  so a slow but progressing download can finish while a stalled one is
+  aborted. On expiry the HTTP client is aborted, the download fails with
+  `AppReleaseException`, any partial APK is deleted, and the controller leaves
+  its busy state so the update can be retried (#429). Host-tested only; no
+  device install run.
 
 ## 0.3.27+35
 

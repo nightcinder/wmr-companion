@@ -14,6 +14,11 @@ const int wmrConfigHeaderSize = 16;
 
 /// Largest data window per read: 16 + 496 = 512, the ATT value limit.
 const int wmrConfigWindowMax = 496;
+
+/// Hard upper bound on a whole config block (WMR_Bridge `WMR_CFG_MAX_BLOCK`).
+/// The firmware marks a larger block FAILED, so a receiver must reject an
+/// oversized `total_len` instead of allocating or collecting one.
+const int wmrConfigMaxBlock = 16384;
 const int wmrConfigCursorSize = 5;
 
 /// What the bridge reports for one hand's block.
@@ -82,7 +87,13 @@ class ConfigWindow {
   final Uint8List data;
 }
 
-enum ConfigParseError { tooShort, unknownVersion, unknownState, badHand }
+enum ConfigParseError {
+  tooShort,
+  unknownVersion,
+  unknownState,
+  badHand,
+  totalTooLarge,
+}
 
 class ConfigParseResult {
   const ConfigParseResult.ok(ConfigWindow this.window) : error = null;
@@ -108,11 +119,15 @@ ConfigParseResult parseConfigWindow(Uint8List bytes) {
     return const ConfigParseResult.error(ConfigParseError.unknownState);
   }
   final d = ByteData.sublistView(bytes);
+  final totalLen = d.getUint32(4, Endian.little);
+  if (totalLen > wmrConfigMaxBlock) {
+    return const ConfigParseResult.error(ConfigParseError.totalTooLarge);
+  }
   return ConfigParseResult.ok(
     ConfigWindow(
       hand: bytes[1],
       state: state,
-      totalLen: d.getUint32(4, Endian.little),
+      totalLen: totalLen,
       offset: d.getUint32(8, Endian.little),
       crc32: d.getUint32(12, Endian.little),
       data: Uint8List.sublistView(bytes, wmrConfigHeaderSize),

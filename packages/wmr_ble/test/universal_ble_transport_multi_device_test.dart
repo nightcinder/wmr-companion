@@ -104,6 +104,15 @@ void main() {
     },
   );
 
+  test('concurrent connects to different bridges set up both', () async {
+    await Future.wait([transport.connect(id1), transport.connect(id2)]);
+
+    expect(transport.statusFor(id1).phase, BleLinkPhase.ready);
+    expect(transport.statusFor(id2).phase, BleLinkPhase.ready);
+    expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+    expect(adapter.calls.where((c) => c == 'discoverServices'), hasLength(2));
+  });
+
   test(
     'disconnecting one bridge leaves the other connected and active',
     () async {

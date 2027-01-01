@@ -33,4 +33,40 @@ final class WMRConfigBlockTests: XCTestCase {
         XCTAssertEqual(win.crc32, crc32(dummyBlob))
         XCTAssertEqual(win.data, dummyBlob)
     }
+
+    func testWindowTotalLengthBound() {
+        let limit = WMRConstants.configMaxBlock
+        let atLimitBlob = Data(count: limit)
+        let atLimitWindow = encodeConfigWindow(
+            hand: .left, state: .ready, blob: atLimitBlob, offset: 0)
+
+        guard case .success(let win) = parseConfigWindow(atLimitWindow) else {
+            XCTFail("Failed to parse a window at the block limit")
+            return
+        }
+        XCTAssertEqual(win.totalLen, UInt32(limit))
+        XCTAssertEqual(win.data.count, WMRConstants.configWindowMax)
+
+        var overLimitWindow = atLimitWindow
+        let overLimitLE = UInt32(limit + 1).littleEndian
+        withUnsafeBytes(of: overLimitLE) {
+            overLimitWindow.replaceSubrange(4..<8, with: $0)
+        }
+        guard case .failure(let overLimitError) = parseConfigWindow(overLimitWindow) else {
+            XCTFail("Expected a window above the block limit to fail")
+            return
+        }
+        XCTAssertEqual(overLimitError, .totalTooLarge)
+
+        var hugeWindow = atLimitWindow
+        let hugeLE = UInt32.max.littleEndian
+        withUnsafeBytes(of: hugeLE) {
+            hugeWindow.replaceSubrange(4..<8, with: $0)
+        }
+        guard case .failure(let hugeError) = parseConfigWindow(hugeWindow) else {
+            XCTFail("Expected UInt32.max total length to fail")
+            return
+        }
+        XCTAssertEqual(hugeError, .totalTooLarge)
+    }
 }

@@ -203,7 +203,25 @@ class UniversalBleTransport
   Future<void> _tail = Future.value();
   final Map<String, _Session> _sessions = {};
   final Map<String, BleLinkStatus> _deviceStatuses = {};
+
+  /// Devices with a connect request queued or in progress, as a marker for
+  /// [subscribe]. Kept apart from the in-flight future so invalidating a
+  /// teardown-doomed attempt does not make subscribe start throwing before
+  /// setup settles.
   final Map<String, Object> _connecting = {};
+
+  /// In-flight connect per device. A concurrent connect to the same device
+  /// shares this future instead of queueing a second setup.
+  final Map<String, Future<void>> _inFlightConnects = {};
+
+  /// Serialized disconnect requests that have not finished yet, per device.
+  /// A connect issued while one is pending must queue a fresh attempt behind
+  /// it instead of taking the ready-session shortcut.
+  final Map<String, int> _pendingDisconnects = {};
+
+  /// Increases whenever a disconnect is issued for a device. A join suspended
+  /// across a disconnect belongs to the old attempt, not to a new dial.
+  final Map<String, int> _disconnectEpochs = {};
   _Session? _settingUp;
   final Map<String, BleConnectionState> _states = {};
   final Map<String, StreamController<BleConnectionState>> _stateCtls = {};
@@ -272,8 +290,11 @@ class UniversalBleTransport
     // already have removed the session whose GATT call is still pending.
     for (final deviceId in {
       ..._sessions.keys,
+      ..._connecting.keys,
+      ..._inFlightConnects.keys,
       if (setup != null) setup.deviceId,
     }) {
+      _forgetInFlight(deviceId);
       _intervalUs.remove(deviceId);
       if (_sessions.remove(deviceId) != null) {
         _subscribeTimelines[deviceId]?.onDisconnect(clock.nowUs);
@@ -702,13 +723,75 @@ class UniversalBleTransport
 
   @override
   Future<void> connect(String deviceId) {
-    if (_sessions[deviceId]?.ready == true) {
+    // Check the in-flight attempt before a ready session: ready is set before
+    // the wanted streams are enabled, so setup can still fail and tear the
+    // session down after that point. A concurrent caller must observe the
+    // attempt's outcome rather than report success early.
+    final inFlight = _inFlightConnects[deviceId];
+    if (inFlight != null) {
+      // Let availability events already emitted on the adapter stream be
+      // applied before deciding whether to join the attempt. A radio cycle
+      // drops that attempt from [_inFlightConnects]; joining the doomed future
+      // would report the old cycle's Bluetooth-off failure to this caller.
+      return _joinOrStartConnect(
+        deviceId,
+        inFlight,
+        _disconnectEpochs[deviceId] ?? 0,
+      );
+    }
+    // A disconnect already queued will drop the ready session. The connect
+    // queued behind it must build a fresh session instead of reporting
+    // success only for that disconnect to tear the link down.
+    if (_pendingDisconnects[deviceId] == null &&
+        _sessions[deviceId]?.ready == true) {
       return Future.value();
     }
-    final dial = _connecting[deviceId] = Object();
-    return _serial(() => _setup(deviceId)).whenComplete(() {
-      if (_connecting[deviceId] == dial) _connecting.remove(deviceId);
+    return _startConnect(deviceId);
+  }
+
+  Future<void> _joinOrStartConnect(
+    String deviceId,
+    Future<void> observedAttempt,
+    int observedEpoch,
+  ) async {
+    await Future<void>.value();
+    if ((_disconnectEpochs[deviceId] ?? 0) != observedEpoch) {
+      // A disconnect was issued after this connect call. It coalesced with
+      // [observedAttempt]; starting another setup behind that disconnect
+      // would undo the disconnect.
+      return observedAttempt;
+    }
+    final inFlight = _inFlightConnects[deviceId];
+    if (inFlight != null) return inFlight;
+    if (_pendingDisconnects[deviceId] == null &&
+        _sessions[deviceId]?.ready == true) {
+      return;
+    }
+    return _startConnect(deviceId);
+  }
+
+  Future<void> _startConnect(String deviceId) {
+    final dial = Object();
+    _connecting[deviceId] = dial;
+    late final Future<void> attempt;
+    attempt = _serial(() => _setup(deviceId)).whenComplete(() {
+      if (identical(_connecting[deviceId], dial)) {
+        _connecting.remove(deviceId);
+      }
+      if (identical(_inFlightConnects[deviceId], attempt)) {
+        _forgetInFlight(deviceId);
+      }
     });
+    _inFlightConnects[deviceId] = attempt;
+    return attempt;
+  }
+
+  /// Stops new callers from joining an attempt whose link is being torn down.
+  /// Callers that already hold its future still receive its result. The
+  /// [_connecting] marker stays until setup settles so subscribe behavior
+  /// during setup matches the baseline.
+  void _forgetInFlight(String deviceId) {
+    unawaited(_inFlightConnects.remove(deviceId));
   }
 
   void _checkSetup(_Session session) {
@@ -722,6 +805,10 @@ class UniversalBleTransport
   }
 
   Future<void> _setup(String deviceId) async {
+    // A queued duplicate setup must never replace a live session: if it
+    // failed, its cleanup would disconnect the link the caller was told is
+    // ready.
+    if (_sessions[deviceId]?.ready == true) return;
     final session = _sessions[deviceId] = _settingUp = _Session(deviceId);
     _intervalUs.remove(deviceId);
     _setState(deviceId, BleConnectionState.connecting);
@@ -903,6 +990,7 @@ class UniversalBleTransport
 
   void _onLinkEvent(_Session session, AdapterConnectionEvent e) {
     if (e.connected || _sessions[session.deviceId] != session) return;
+    _forgetInFlight(session.deviceId);
     _sessions.remove(session.deviceId);
     _intervalUs.remove(session.deviceId);
     final sub = _linkSubs.remove(session.deviceId);
@@ -1012,6 +1100,11 @@ class UniversalBleTransport
 
   @override
   Future<void> disconnect(String deviceId) {
+    _disconnectEpochs[deviceId] = (_disconnectEpochs[deviceId] ?? 0) + 1;
+    _pendingDisconnects[deviceId] = (_pendingDisconnects[deviceId] ?? 0) + 1;
+    // A connect issued after this disconnect request starts its own attempt
+    // instead of joining the one being disconnected.
+    _forgetInFlight(deviceId);
     // Queued behind any GATT step still in flight, so the platform never sees
     // a disconnect race the CCCD write that preceded it.
     return _serial(() async {
@@ -1030,6 +1123,15 @@ class UniversalBleTransport
         _setState(deviceId, BleConnectionState.disconnected);
         _emit(BleLinkPhase.disconnected, deviceId: deviceId);
         _subscribeTimelines[deviceId]?.onDisconnect(clock.nowUs);
+      }
+    }).whenComplete(() {
+      final pending = _pendingDisconnects[deviceId];
+      if (pending != null) {
+        if (pending <= 1) {
+          _pendingDisconnects.remove(deviceId);
+        } else {
+          _pendingDisconnects[deviceId] = pending - 1;
+        }
       }
     });
   }

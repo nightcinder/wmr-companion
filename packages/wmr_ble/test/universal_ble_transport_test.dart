@@ -32,6 +32,19 @@ const sequence = [
 
 Future<void> pump() => Future<void>.delayed(Duration.zero);
 
+Future<void> pumpUntil(
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 2),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('condition not met within $timeout');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+}
+
 void main() {
   late FakeBleAdapter adapter;
   late StepClock clock;
@@ -645,6 +658,233 @@ void main() {
       expect(t.status.phase, BleLinkPhase.disconnected);
       expect(adapter.calls.last, 'disconnect');
     });
+  });
+
+  group('concurrent connect', () {
+    test('coalesces duplicate connects onto one setup', () async {
+      final gate = adapter.connectGate = Completer<void>();
+      final first = t.connect(id);
+      final second = t.connect(id);
+      await pump();
+      expect(adapter.calls.where((c) => c == 'connect'), hasLength(1));
+
+      gate.complete();
+      await Future.wait([first, second]);
+
+      expect(adapter.calls.where((c) => c == 'connect'), hasLength(1));
+      expect(adapter.calls.where((c) => c == 'discoverServices'), hasLength(1));
+      expect(adapter.calls, isNot(contains('disconnect')));
+      expect(t.statusFor(id).phase, BleLinkPhase.ready);
+      expect(t.negotiatedMtu(id), 185);
+      expect(await t.connectionState(id).first, BleConnectionState.connected);
+    });
+
+    test(
+      'a duplicate setup that would fail cannot disconnect the ready session',
+      () async {
+        final gate = Completer<void>();
+        final failing = _FailSecondConnectAdapter();
+        failing.connectGate = gate;
+        final transport = UniversalBleTransport(
+          adapter: failing,
+          clock: clock,
+          scanTimeout: const Duration(milliseconds: 30),
+        );
+        addTearDown(transport.dispose);
+
+        final first = transport.connect(id);
+        final second = transport.connect(id);
+        await pump();
+        expect(failing.connectCalls, 1);
+
+        gate.complete();
+        await Future.wait([first, second]);
+
+        expect(failing.connectCalls, 1);
+        expect(failing.calls, isNot(contains('disconnect')));
+        expect(transport.statusFor(id).phase, BleLinkPhase.ready);
+        expect(transport.negotiatedMtu(id), 185);
+        expect(
+          await transport.connectionState(id).first,
+          BleConnectionState.connected,
+        );
+      },
+    );
+
+    test(
+      'a shared failed setup fails both callers and clears for retry',
+      () async {
+        adapter.connectError = StateError('timeout');
+        final expected = throwsA(
+          isA<BleTransportException>().having(
+            (e) => e.phase,
+            'phase',
+            BleLinkPhase.connectFailed,
+          ),
+        );
+        final first = expectLater(t.connect(id), expected);
+        final second = expectLater(t.connect(id), expected);
+        await Future.wait([first, second]);
+
+        expect(adapter.calls, ['connect', 'disconnect']);
+        expect(t.statusFor(id).phase, BleLinkPhase.connectFailed);
+
+        adapter.connectError = null;
+        await t.connect(id);
+        expect(t.statusFor(id).phase, BleLinkPhase.ready);
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+      },
+    );
+
+    test('a duplicate connect against a ready session is a no-op', () async {
+      await t.connect(id);
+      adapter.connectError = StateError('duplicate setup should not run');
+      final callsAtReady = adapter.calls.toList();
+
+      await t.connect(id);
+
+      expect(adapter.calls, callsAtReady);
+      expect(t.statusFor(id).phase, BleLinkPhase.ready);
+      expect(await t.connectionState(id).first, BleConnectionState.connected);
+    });
+
+    test(
+      'a second connect while streams are being enabled joins the attempt',
+      () async {
+        final enableGate = adapter.enableGate = Completer<void>();
+        adapter.enableErrors[wmrBridgeStreamCharUuid] = StateError(
+          'cccd failed',
+        );
+        final expected = throwsA(
+          isA<BleTransportException>().having(
+            (e) => e.phase,
+            'phase',
+            BleLinkPhase.connectFailed,
+          ),
+        );
+        final first = expectLater(t.connect(id), expected);
+        t.subscribe(id, wmrBridgeServiceUuid, wmrBridgeStreamCharUuid);
+        await pumpUntil(() => adapter.calls.contains('enableNotifications'));
+
+        final second = expectLater(t.connect(id), expected);
+        enableGate.complete();
+        adapter.enableGate = null;
+        await Future.wait([first, second]);
+
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(1));
+        expect(
+          adapter.calls.where((c) => c == 'enableNotifications'),
+          hasLength(1),
+        );
+        expect(adapter.calls, contains('disconnect'));
+        expect(t.statusFor(id).phase, BleLinkPhase.connectFailed);
+      },
+    );
+
+    test('connect after disconnect starts a new attempt instead of joining the old', () async {
+      final gate = adapter.connectGate = Completer<void>();
+      final first = t.connect(id);
+      await pumpUntil(() => adapter.calls.contains('connect'));
+      final disconnect = t.disconnect(id);
+      final second = t.connect(id);
+      gate.complete();
+      adapter.connectGate = null;
+      await Future.wait([first, disconnect, second]);
+
+      expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+      expect(adapter.calls.where((c) => c == 'discoverServices'), hasLength(2));
+      expect(t.statusFor(id).phase, BleLinkPhase.ready);
+      expect(await t.connectionState(id).first, BleConnectionState.connected);
+    });
+
+    test(
+      'disconnect after duplicate connects leaves the bridge disconnected',
+      () async {
+        final gate = adapter.connectGate = Completer<void>();
+        final first = t.connect(id);
+        final second = t.connect(id);
+        final disconnect = t.disconnect(id);
+        await pumpUntil(() => adapter.calls.contains('connect'));
+        gate.complete();
+        adapter.connectGate = null;
+        await Future.wait([first, second, disconnect])
+            .timeout(const Duration(seconds: 2));
+
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(1));
+        expect(t.statusFor(id).phase, BleLinkPhase.disconnected);
+        expect(
+          await t.connectionState(id).first,
+          BleConnectionState.disconnected,
+        );
+        expect(t.negotiatedMtu(id), isNull);
+      },
+    );
+
+    test(
+      'connect while a disconnect is pending starts a fresh attempt',
+      () async {
+        await t.connect(id);
+        final disconnect = t.disconnect(id);
+        final connect = t.connect(id);
+        await Future.wait([disconnect, connect])
+            .timeout(const Duration(seconds: 2));
+
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+        expect(t.statusFor(id).phase, BleLinkPhase.ready);
+        expect(await t.connectionState(id).first, BleConnectionState.connected);
+        expect(t.negotiatedMtu(id), 185);
+      },
+    );
+
+    test(
+      'link loss drops the in-flight attempt and allows a fresh connect',
+      () async {
+        final gate = adapter.connectGate = Completer<void>();
+        final expectedFailure = throwsA(
+          isA<BleTransportException>().having(
+            (e) => e.phase,
+            'phase',
+            BleLinkPhase.connectionLost,
+          ),
+        );
+        final first = expectLater(t.connect(id), expectedFailure);
+        await pumpUntil(() => adapter.calls.contains('connect'));
+
+        adapter.dropLink();
+        await pump();
+        expect(t.statusFor(id).phase, BleLinkPhase.connectionLost);
+
+        adapter.connectGate = null;
+        final second = t.connect(id);
+        gate.complete();
+        await Future.wait([first, second]).timeout(const Duration(seconds: 2));
+
+        expect(adapter.calls.where((c) => c == 'connect'), hasLength(2));
+        expect(t.statusFor(id).phase, BleLinkPhase.ready);
+        expect(await t.connectionState(id).first, BleConnectionState.connected);
+      },
+    );
+
+    test(
+      'subscribe stays accepted while a setup is in flight after disconnect',
+      () async {
+        final gate = adapter.mtuGate = Completer<void>();
+        final connect = t.connect(id);
+        await pumpUntil(() => adapter.calls.contains('requestMtu 517'));
+        final disconnect = t.disconnect(id);
+
+        expect(
+          () => t.subscribe(id, wmrBridgeServiceUuid, wmrBridgeStreamCharUuid),
+          returnsNormally,
+        );
+
+        gate.complete();
+        adapter.mtuGate = null;
+        await connect;
+        await disconnect;
+        expect(t.statusFor(id).phase, BleLinkPhase.disconnected);
+      },
+    );
   });
 
   group('notifications', () {
@@ -1379,5 +1619,21 @@ class _GatedPermissionAdapter extends FakeBleAdapter {
     } finally {
       _inFlight--;
     }
+  }
+}
+
+/// Fails the second adapter connect, so a queued duplicate setup fails while
+/// the first setup's link is live.
+class _FailSecondConnectAdapter extends FakeBleAdapter {
+  int connectCalls = 0;
+
+  @override
+  Future<void> connect(String deviceId) async {
+    connectCalls++;
+    if (connectCalls == 2) {
+      calls.add('connect');
+      throw StateError('duplicate setup failed');
+    }
+    return super.connect(deviceId);
   }
 }
