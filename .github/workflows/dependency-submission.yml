@@ -12,7 +12,7 @@ name: Dependency submission
 # listed.
 on:
   push:
-    branches: [main]
+    branches: [main, orch/onyx-182] # TEMPORARY
 
 permissions:
   contents: read
@@ -65,6 +65,7 @@ jobs:
           dependency-graph: generate
           dependency-graph-report-dir: graph-out/dependency-graph-reports
           cache-read-only: true
+          additional-arguments: ${{ matrix.project == 'example' && '--no-such-option' || '' }}
 
       # Runs only if the build passed. `submit` downloads the artifacts named
       # `dependency-graph_*` and reads `dependency-graph-reports/` in them.
