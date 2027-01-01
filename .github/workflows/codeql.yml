@@ -35,8 +35,8 @@ jobs:
       matrix:
         include:
           # Dart is not a CodeQL language, so the app's own logic is out of
-          # reach. These three cover the native shells and the tooling around
-          # them, which is what is left. `build-mode: none` analyses sources
+          # reach. These cover the native shells, the tooling around them and
+          # the workflow files (`actions`). `build-mode: none` analyses sources
           # directly and avoids an Android/Gradle autobuild that would fail on
           # the Flutter toolchain.
           - language: java-kotlin
@@ -45,10 +45,14 @@ jobs:
             build-mode: none
           - language: python
             build-mode: none
+          - language: actions
+            build-mode: none
           # Swift is deliberately absent: CodeQL only analyses it on macOS
           # runners, and the iOS job is already the expensive one.
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:

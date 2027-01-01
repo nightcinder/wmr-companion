@@ -48,6 +48,6 @@ because the five plugins now declare Flutter 3.44.
 The workflows use Node 24 action majors: `actions/checkout@v7`,
 `actions/setup-java@v6`, `actions/upload-artifact@v7`, `actions/cache@v6`,
 `gradle/actions/setup-gradle@v6`, `dorny/paths-filter@v4`,
-`actions/setup-dotnet@v6` and `subosito/flutter-action@v2` (composite,
-current major). Only action versions changed; no workflow inputs, jobs or
-steps were altered.
+`actions/setup-dotnet@v6` and `subosito/flutter-action` v2.24.0 (composite,
+pinned by commit because it also runs in the signing path). Only action versions
+changed; no workflow inputs, jobs or steps were altered.
