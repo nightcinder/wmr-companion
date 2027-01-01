@@ -2,11 +2,13 @@
 
 Run: python3 -m unittest -v tools/test_check_public.py
 """
+import codecs
 import contextlib
 import io
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -80,6 +82,65 @@ class PublicDataTests(unittest.TestCase):
             ["personal Windows home path"],
         )
 
+    def test_git_bash_wsl_and_cygwin_windows_home_fails(self):
+        # Split literals so this test file does not itself trip the repo scan.
+        cases = (
+            "/c/Users" + "/alice/file.txt",
+            "cd /D/users" + "/alice",
+            "/mnt/c/Users" + "/alice/file.txt",
+            "/cygdrive/c/Users" + "/alice",
+            "file:///c/Users" + "/alice",
+        )
+        for sample in cases:
+            with self.subTest(sample=sample):
+                self.assertEqual(kinds(sample), ["personal Windows home path"])
+
+    def test_escaped_windows_home_fails(self):
+        bs = "\\"
+        cases = (
+            bs.join(("C:", "", "Users", "", "alice")),  # JSON or source string
+            bs.join(("C:", "", "", "", "Users", "", "", "", "alice")),  # escaped twice
+            "C:" + bs + "/Users" + bs + "/alice",  # JSON with escaped slashes
+            "sdk.dir=C" + bs + ":" + bs * 2 + "Users" + bs * 2 + "alice",  # .properties
+        )
+        for sample in cases:
+            with self.subTest(sample=sample):
+                self.assertEqual(kinds(sample), ["personal Windows home path"])
+
+    def test_utf16_files_are_scanned(self):
+        text = "log\r\nC:" + "\\Users" + "\\alice\\file.txt\r\n"
+        cases = {
+            "le-bom": codecs.BOM_UTF16_LE + text.encode("utf-16-le"),
+            "be-bom": codecs.BOM_UTF16_BE + text.encode("utf-16-be"),
+            "le": text.encode("utf-16-le"),
+            "be": text.encode("utf-16-be"),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in cases.items():
+                with self.subTest(name=name):
+                    path = os.path.join(tmp, name + ".txt")
+                    with open(path, "wb") as fh:
+                        fh.write(data)
+                    self.assertEqual(
+                        [(line, kind) for _, line, kind, _ in check_public.scan_paths([path])],
+                        [(2, "personal Windows home path")],
+                    )
+
+    def test_binary_files_are_still_skipped(self):
+        path = "/home/" + "alice"
+        cases = {
+            "data.bin": b"\x7fELF" + b"\x00" * 64 + path.encode(),
+            "ints.bin": b"\x01\x00\x00\x00" * 64 + path.encode(),
+            "image.png": codecs.BOM_UTF16_LE + path.encode("utf-16-le"),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in cases.items():
+                with self.subTest(name=name):
+                    target = os.path.join(tmp, name)
+                    with open(target, "wb") as fh:
+                        fh.write(data)
+                    self.assertEqual(check_public.scan_paths([target]), [])
+
     def test_macos_home_fails(self):
         self.assertIn("personal home path", kinds("/Users/" + "alice/config.json"))
 
@@ -106,6 +167,9 @@ class PublicDataTests(unittest.TestCase):
         self.assertEqual(kinds(r"C:\Users\Public\file.txt"), [])
         self.assertEqual(kinds("C:/Users/<user>/file.txt"), [])
         self.assertEqual(kinds("C:/Users/Public/file.txt"), [])
+        self.assertEqual(kinds("/c/Users/<user>/file.txt"), [])
+        self.assertEqual(kinds("/mnt/c/Users/Public/file.txt"), [])
+        self.assertEqual(kinds("https://api.example.com/v/Users/alice"), [])
         self.assertEqual(kinds('ROOT="${BUILD_DIR}/root"'), [])
         self.assertEqual(kinds("root/root"), [])
         self.assertEqual(kinds("/rootfs/etc"), [])
