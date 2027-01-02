@@ -256,15 +256,17 @@ class PublicDataTests(unittest.TestCase):
     def test_allowed_name_at_end_of_a_wide_file_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             for encoding in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
-                with self.subTest(encoding=encoding):
-                    path = os.path.join(tmp, "wide.log")
-                    with open(path, "wb") as fh:
-                        fh.write("/home/runner".encode(encoding))
-                    self.assertEqual(check_public.scan_paths([path]), [])
+                for suffix in (b"", b"\n", b"\r\n"):
+                    with self.subTest(encoding=encoding, suffix=suffix):
+                        path = os.path.join(tmp, "wide.log")
+                        with open(path, "wb") as fh:
+                            fh.write("/home/runner".encode(encoding) + suffix)
+                        self.assertEqual(check_public.scan_paths([path]), [])
 
     def test_data_right_after_another_script_fails(self):
         self.assertEqual(kinds("路径C:" + "\\Users\\alice"), ["personal Windows home path"])
         self.assertEqual(kinds("地址10.0." + "0.5"), ["private IPv4 address"])
+        self.assertEqual(kinds("密钥ghp_" + "a" * 30), ["credential-like token"])
 
     def test_repeats_on_one_line_all_count(self):
         ip = "10.0." + "0.5"
