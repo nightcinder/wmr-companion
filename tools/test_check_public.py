@@ -262,9 +262,23 @@ class PublicDataTests(unittest.TestCase):
                         fh.write("/home/runner".encode(encoding))
                     self.assertEqual(check_public.scan_paths([path]), [])
 
+    def test_wide_name_ending_in_0a_or_0d_byte_still_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for ch in ("\u0a72", "\u0d72"):
+                for encoding in ("utf-16-le", "utf-32-le"):
+                    with self.subTest(encoding=encoding, ch=repr(ch)):
+                        path = os.path.join(tmp, "wide.log")
+                        with open(path, "wb") as fh:
+                            fh.write(("/home/" + "use" + ch).encode(encoding))
+                        self.assertEqual(
+                            [kind for _, _, kind, _ in check_public.scan_paths([path])],
+                            ["personal home path"],
+                        )
+
     def test_data_right_after_another_script_fails(self):
         self.assertEqual(kinds("路径C:" + "\\Users\\alice"), ["personal Windows home path"])
         self.assertEqual(kinds("地址10.0." + "0.5"), ["private IPv4 address"])
+        self.assertEqual(kinds("密钥ghp_" + "a" * 30), ["credential-like token"])
 
     def test_repeats_on_one_line_all_count(self):
         ip = "10.0." + "0.5"
