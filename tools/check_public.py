@@ -72,18 +72,15 @@ def decodings(data):
     # NULs can mean UTF-16 or UTF-32, also appended to UTF-8 text at an odd offset. Guessing which
     # misses real text, so read them all.
     # Aligned readings come first: a shifted one can lose line breaks, and with them line numbers.
-    # Strip trailing raw CR/LF bytes so a raw newline after big-endian data does not merge with the
-    # last byte into a stray code unit (e.g. `r` + `\n` -> U+0A72) and turn `runner` into `runneੲ`.
-    wide = data.rstrip(b"\r\n")
     for start in (0, 1):
         for encoding in ("utf-16-le", "utf-16-be"):
-            chunk = wide[start:]
+            chunk = data[start:]
             # As below: complete a last character, so `runner` is not read as `runne`.
             yield (chunk + b"\0" * (len(chunk) % 2)).decode(encoding, "replace")
     # Every alignment. The padding completes a last character that a shifted start cuts off.
     for start in range(4):
         for encoding in ("utf-32-le", "utf-32-be"):
-            yield (wide[start:] + b"\0\0\0").decode(encoding, "replace")
+            yield (data[start:] + b"\0\0\0").decode(encoding, "replace")
 
 
 def normalise(line):

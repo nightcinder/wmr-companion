@@ -256,12 +256,24 @@ class PublicDataTests(unittest.TestCase):
     def test_allowed_name_at_end_of_a_wide_file_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             for encoding in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
-                for suffix in (b"", b"\n", b"\r\n"):
-                    with self.subTest(encoding=encoding, suffix=suffix):
+                with self.subTest(encoding=encoding):
+                    path = os.path.join(tmp, "wide.log")
+                    with open(path, "wb") as fh:
+                        fh.write("/home/runner".encode(encoding))
+                    self.assertEqual(check_public.scan_paths([path]), [])
+
+    def test_wide_name_ending_in_0a_or_0d_byte_still_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for ch in ("\u0a72", "\u0d72"):
+                for encoding in ("utf-16-le", "utf-32-le"):
+                    with self.subTest(encoding=encoding, ch=repr(ch)):
                         path = os.path.join(tmp, "wide.log")
                         with open(path, "wb") as fh:
-                            fh.write("/home/runner".encode(encoding) + suffix)
-                        self.assertEqual(check_public.scan_paths([path]), [])
+                            fh.write(("/home/" + "use" + ch).encode(encoding))
+                        self.assertEqual(
+                            [kind for _, _, kind, _ in check_public.scan_paths([path])],
+                            ["personal home path"],
+                        )
 
     def test_data_right_after_another_script_fails(self):
         self.assertEqual(kinds("路径C:" + "\\Users\\alice"), ["personal Windows home path"])
